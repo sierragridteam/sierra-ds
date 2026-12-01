@@ -2520,30 +2520,6 @@ a.stat:hover {
     white-space: nowrap;
   }
 
-  /* Heatmap: the row name above its strip, so the strip gets the full width. */
-  .ds-heatmap__grid {
-    gap: var(--space-2);
-  }
-  .ds-heatmap__row {
-    grid-template-columns: repeat(var(--cols), minmax(1px, 1fr));
-    row-gap: 2px;
-  }
-  .ds-heatmap__label {
-    grid-column: 1 / -1;
-    padding-right: 0;
-  }
-  .ds-heatmap__ticks > span:first-child {
-    display: none;
-  }
-  .ds-heatmap__legend {
-    justify-content: space-between;
-    white-space: nowrap;
-  }
-  .ds-heatmap__ramp {
-    flex: 1 1 3rem;
-    width: auto;
-  }
-
   .steps__label {
     display: none;
   }
@@ -3768,6 +3744,8 @@ sierra-sparkline { display: inline-block; vertical-align: middle; line-height: 0
 /* Heatmap: rows × time, single-hue intensity; empty cells are missing data. */
 .ds-heatmap {
   display: grid;
+  /* As wide as its container, whatever its legend or tick texts would like. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
   margin: 0;
   min-width: 0;
@@ -3816,11 +3794,24 @@ sierra-sparkline { display: inline-block; vertical-align: middle; line-height: 0
 .ds-heatmap__ticks {
   height: 1.1rem;
 }
+/* A tick's box runs from its column to the end of the strip, which is the
+   room its text has. The text starts at its column while it fits; where it
+   would pass the end of the strip it ends there instead. */
 .ds-heatmap__tick {
+  grid-row: 1;
+  grid-column: calc(var(--at) + var(--ds-heatmap-first, 2)) / -1;
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
   overflow: visible;
   font-size: var(--fs-label);
   color: var(--ink-muted);
   white-space: nowrap;
+}
+/* Takes the room left over, so a text that fits stays at its column. */
+.ds-heatmap__tick::after {
+  content: "";
+  flex: 1 1 0;
 }
 .ds-heatmap__legend {
   display: flex;
@@ -3835,6 +3826,35 @@ sierra-sparkline { display: inline-block; vertical-align: middle; line-height: 0
   height: 0.5rem;
   border-radius: 999px;
   background: linear-gradient(90deg, var(--heat-low), var(--heat));
+}
+/* Phones: the row name above its strip, so the strip gets the full width.
+   After the rules above, which it overrides at the same specificity. */
+@media (max-width: 600px) {
+  .ds-heatmap__grid {
+    gap: var(--space-2);
+  }
+  .ds-heatmap__row {
+    grid-template-columns: repeat(var(--cols), minmax(1px, 1fr));
+    row-gap: 2px;
+  }
+  .ds-heatmap__label {
+    grid-column: 1 / -1;
+    padding-right: 0;
+  }
+  .ds-heatmap__ticks {
+    --ds-heatmap-first: 1;
+  }
+  .ds-heatmap__ticks > span:first-child {
+    display: none;
+  }
+  .ds-heatmap__legend {
+    justify-content: space-between;
+    white-space: nowrap;
+  }
+  .ds-heatmap__ramp {
+    flex: 1 1 3rem;
+    width: auto;
+  }
 }
 @media (forced-colors: active) {
   .ds-heatmap__cell { forced-color-adjust: none; }

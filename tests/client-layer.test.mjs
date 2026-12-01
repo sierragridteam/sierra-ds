@@ -159,4 +159,7 @@ test("heatmap: percentile range, empty cells for missing data, escaped labels", 
   // The 1000 outlier does not set the top of the range (95th percentile does).
   assert.doesNotMatch(out, /1000 V high/);
   assert.match(out, /role="img" aria-label="Battery\. 2 nodes\."/);
+  // Each tick says which column it stands over; the stylesheet places it from that.
+  assert.match(out, /class="ds-heatmap__tick" style="--at: 0">Mon</);
+  assert.match(out, /class="ds-heatmap__tick" style="--at: 21"></);
 });

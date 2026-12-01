@@ -623,7 +623,7 @@ export function heatmap(p: HeatmapProps) {
           )}
         </div>`,
       )}
-      <div class="ds-heatmap__row ds-heatmap__ticks" aria-hidden="true"><span></span>${p.columns.map((c) => html`<span class="ds-heatmap__tick">${c.tick ?? ""}</span>`)}</div>
+      <div class="ds-heatmap__row ds-heatmap__ticks" aria-hidden="true"><span></span>${p.columns.map((c, i) => html`<span class="ds-heatmap__tick" style=${`--at: ${i}`}>${c.tick ?? ""}</span>`)}</div>
     </div>
     <figcaption class="ds-heatmap__legend"><span>${p.legend?.[0] ?? "low"} ${min.toFixed(digits)}${unit}</span><span class="ds-heatmap__ramp" aria-hidden="true"></span><span>${max.toFixed(digits)}${unit} ${p.legend?.[1] ?? "high"}</span></figcaption>
   </figure>`;

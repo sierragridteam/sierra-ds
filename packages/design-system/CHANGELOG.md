@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased (the next patch number: give it one at merge)
+
+- `heatmap()` on a phone now gets the layout it was written for, and stays
+  inside its container. Below 600px the row name is meant to sit above its
+  strip so the strip takes the full width. Those rules stood earlier in the
+  stylesheet than the rules they replace, with the same specificity, so
+  most of them never applied: the name went above, but the strip kept its
+  name column (the first hour was stretched across it, 144px wide) and the
+  legend's ramp kept its fixed 8rem, which made the whole figure wider than
+  a narrow panel (on a 390px screen a week of hours ended 12px past the
+  card, with long units in the legend). The phone rules now follow the
+  rules they replace, and the figure is never wider than its container.
+- A heatmap's tick text no longer runs past the end of the strip, at any
+  width. A text started at its column and overflowed to the right, so one
+  in the last columns ("Sun" at a midnight an hour before the end) reached
+  past the strip, past the card and on a phone past the screen, which made
+  the page scroll sideways. A text that does not fit between its column
+  and the end of the strip now ends at the end of the strip; every other
+  text is where it was. Each tick carries its column in `--at`, so this
+  needs the markup and the stylesheet of the same version, as `heatmap()`
+  gives. Nothing to migrate.
+
 ## 0.9.13
 
 - A corridor band takes `short`, the text beside its bar where the strip
