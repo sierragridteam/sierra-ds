@@ -3793,31 +3793,73 @@ sierra-sparkline { display: inline-block; vertical-align: middle; line-height: 0
 }
 .ds-heatmap__ticks {
   height: 1.1rem;
+  /* Nothing under the strip is drawn past its ends. */
+  overflow-x: clip;
 }
-/* A tick's box runs from its column to the end of the strip, which is the
-   room its text has. The text starts at its column while it fits; where it
-   would pass the end of the strip it ends there instead. */
 .ds-heatmap__tick {
-  grid-row: 1;
-  grid-column: calc(var(--at) + var(--ds-heatmap-first, 2)) / -1;
-  display: flex;
-  justify-content: flex-end;
-  min-width: 0;
   overflow: visible;
   font-size: var(--fs-label);
   color: var(--ink-muted);
   white-space: nowrap;
 }
-/* Takes the room left over, so a text that fits stays at its column. */
-.ds-heatmap__tick::after {
-  content: "";
-  flex: 1 1 0;
+/* Tick texts as heatmap() places them (a row without --placed, from an older
+   heatmap(), keeps one span per column and its text running on from there).
+   A text stands at its column or is not shown: never moved, never cut. It is
+   shown when there is room on both sides of its column: for the widest of
+   the row's texts between the tick before and its column, and for its own
+   text between its column and the tick after, or the end of the strip.
+   "Before" and "after" skip the ticks that give way first: every second
+   one, then every fourth, counted from the first. So on a narrow strip the
+   texts thin out evenly and no two can touch.
+
+   Its box runs from the tick before (--from) to the tick after (--to), one
+   line high. ::before is the stretch up to its column (--at), no narrower
+   than the widest text (data-fit: every text of the row, one a line, not
+   drawn). The text takes the rest. When the two do not fit side by side
+   the text wraps to a second line, which is out of the box. */
+.ds-heatmap__ticks--placed > .ds-heatmap__tick {
+  --ds-heatmap-lead: calc(100% * (var(--at) - var(--from)) / (var(--to) - var(--from)));
+  grid-row: 1;
+  grid-column: calc(var(--from) + var(--ds-heatmap-first, 2)) / calc(var(--to) + var(--ds-heatmap-first, 2));
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  height: 1.1rem;
+  min-width: 0;
+  overflow: hidden;
 }
+.ds-heatmap__ticks--placed > .ds-heatmap__tick:not([data-fit]) {
+  display: none;
+}
+.ds-heatmap__ticks--placed > .ds-heatmap__tick::before {
+  content: attr(data-fit);
+  flex: 0 0 var(--ds-heatmap-lead);
+  min-width: max-content;
+  height: 1.1rem;
+  /* The least room between one text and the next. */
+  padding-right: 2px;
+  overflow: hidden;
+  visibility: hidden;
+  white-space: pre;
+}
+/* The first text has no tick before it, and nothing to keep clear of. */
+.ds-heatmap__ticks--placed > .ds-heatmap__tick[data-fit=""]::before {
+  padding-right: 0;
+}
+.ds-heatmap__tick-text {
+  /* Half a pixel short of the rest, so rounding cannot wrap a text that fits. */
+  flex: 1 0 calc(100% - var(--ds-heatmap-lead) - 0.5px);
+  min-width: max-content;
+  /* Clear of the tick after; --ds-heatmap-clear is 0px where the strip ends instead. */
+  padding-right: var(--ds-heatmap-clear, 2px);
+}
+/* The legend goes to a second line before an end's text breaks. */
 .ds-heatmap__legend {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--space-2);
+  gap: var(--space-1) var(--space-2);
   font-size: var(--fs-small);
   color: var(--ink-muted);
 }
@@ -3849,11 +3891,12 @@ sierra-sparkline { display: inline-block; vertical-align: middle; line-height: 0
   }
   .ds-heatmap__legend {
     justify-content: space-between;
-    white-space: nowrap;
   }
+  /* The ramp takes the room between the ends, and never less than 3rem. */
   .ds-heatmap__ramp {
     flex: 1 1 3rem;
     width: auto;
+    min-width: 3rem;
   }
 }
 @media (forced-colors: active) {

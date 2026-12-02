@@ -579,7 +579,12 @@ export interface HeatmapProps {
   label: string;
   /** One sentence for screen readers, e.g. "Battery voltage, 8 nodes, hourly over 7 days; lowest Eagle One." */
   summary: string;
-  /** Column headings; `tick` is shown under the grid (e.g. only at midnight). */
+  /**
+   * Column headings; `tick` is shown under the grid at its column (e.g. only at
+   * midnight). Where the strip is too narrow for all of them every second one is
+   * left out, then every fourth, counted from the first; one with no room before
+   * the end of the strip is left out too.
+   */
   columns: { label: string; tick?: string }[];
   rows: { label: string; href?: string; values: (number | null)[]; note?: string }[];
   unit?: string;
@@ -611,6 +616,18 @@ export function heatmap(p: HeatmapProps) {
   const unit = p.unit ? ` ${p.unit}` : "";
   const color = `var(${chartColorVar(p.color ?? "lake")})`;
   const low = p.lowColor ? `var(${chartColorVar(p.lowColor)})` : `color-mix(in oklab, ${color} 10%, var(--surface-card))`;
+  // Tick texts thin out in a fixed order where the strip is too narrow for all
+  // of them: every second one gives way first, then every fourth, counted from
+  // the first. Each is placed between the ticks that outlast it (`from`, `to`:
+  // column indexes; `to` is the column count where none follows) and the
+  // stylesheet shows it when the widest text (`fit`: all of them, one a line)
+  // fits before it and its own text after it.
+  const texted = p.columns.flatMap((c, i) => (c.tick ? [i] : []));
+  const fit = [...new Set(texted.map((i) => p.columns[i].tick))].join("\n");
+  const ticks = new Map(texted.map((i, n) => {
+    const step = n & -n; // 1 for every second tick, 2 for every fourth, …; 0 for the first, which outlasts all
+    return [i, { from: n ? texted[n - step] : i, to: (n && texted[n + step]) || p.columns.length }];
+  }));
   return html`<figure class="ds-heatmap" style=${`--heat: ${color}; --heat-low: ${low}; --cols: ${p.columns.length}`}>
     <div class="ds-heatmap__grid" role="img" aria-label=${`${p.label}. ${p.summary}`}>
       ${p.rows.map(
@@ -623,7 +640,12 @@ export function heatmap(p: HeatmapProps) {
           )}
         </div>`,
       )}
-      <div class="ds-heatmap__row ds-heatmap__ticks" aria-hidden="true"><span></span>${p.columns.map((c, i) => html`<span class="ds-heatmap__tick" style=${`--at: ${i}`}>${c.tick ?? ""}</span>`)}</div>
+      <div class="ds-heatmap__row ds-heatmap__ticks ds-heatmap__ticks--placed" aria-hidden="true"><span></span>${p.columns.map((c, i) => {
+        const tick = ticks.get(i);
+        return tick
+          ? html`<span class="ds-heatmap__tick" style=${`--at: ${i}; --from: ${tick.from}; --to: ${tick.to}${tick.to === p.columns.length ? "; --ds-heatmap-clear: 0px" : ""}`} data-fit=${tick.from === i ? "" : fit}><span class="ds-heatmap__tick-text">${c.tick}</span></span>`
+          : html`<span class="ds-heatmap__tick"></span>`;
+      })}</div>
     </div>
     <figcaption class="ds-heatmap__legend"><span>${p.legend?.[0] ?? "low"} ${min.toFixed(digits)}${unit}</span><span class="ds-heatmap__ramp" aria-hidden="true"></span><span>${max.toFixed(digits)}${unit} ${p.legend?.[1] ?? "high"}</span></figcaption>
   </figure>`;

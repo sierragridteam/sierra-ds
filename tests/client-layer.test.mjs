@@ -159,7 +159,30 @@ test("heatmap: percentile range, empty cells for missing data, escaped labels", 
   // The 1000 outlier does not set the top of the range (95th percentile does).
   assert.doesNotMatch(out, /1000 V high/);
   assert.match(out, /role="img" aria-label="Battery\. 2 nodes\."/);
-  // Each tick says which column it stands over; the stylesheet places it from that.
-  assert.match(out, /class="ds-heatmap__tick" style="--at: 0">Mon</);
-  assert.match(out, /class="ds-heatmap__tick" style="--at: 21"></);
+  // The one tick text says which column it stands over and how far its room runs (to the end: 22 columns).
+  assert.match(out, /class="ds-heatmap__row ds-heatmap__ticks ds-heatmap__ticks--placed" aria-hidden="true"/);
+  assert.match(out, /<span class="ds-heatmap__tick" style="--at: 0; --from: 0; --to: 22; --ds-heatmap-clear: 0px" data-fit=""><span class="ds-heatmap__tick-text">Mon<\/span><\/span>/);
+  // A column without a text keeps an empty span, as before.
+  assert.equal((out.match(/<span class="ds-heatmap__tick"><\/span>/g) ?? []).length, 21);
+});
+
+test("heatmap: tick texts give way every second one first, then every fourth, counted from the first", async () => {
+  const { heatmap } = await import("../packages/design-system/src/lib/ui.ts");
+  const texts = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const out = toHTML(heatmap({ label: "Week", summary: "1 node.", rows: [{ label: "A", values: Array(168).fill(1) }],
+    columns: Array.from({ length: 168 }, (_, i) => ({ label: `h${i}`, tick: i % 24 === 5 ? texts[(i - 5) / 24] : undefined })) }));
+  const placed = [...out.matchAll(/style="--at: (\d+); --from: (\d+); --to: (\d+)(; --ds-heatmap-clear: 0px)?" data-fit="([^"]*)"><span class="ds-heatmap__tick-text">(\w+)</g)].map(([, at, from, to, end, fit, text]) => ({ text, at: +at, from: +from, to: +to, end: !!end, fit }));
+  // Each between the ticks that outlast it; 168 is the end of the strip, where no clearance is kept.
+  assert.deepEqual(placed.map(({ text, at, from, to, end }) => [text, at, from, to, end]), [
+    ["Mon", 5, 5, 168, true],
+    ["Tue", 29, 5, 53, false],
+    ["Wed", 53, 5, 101, false],
+    ["Thu", 77, 53, 101, false],
+    ["Fri", 101, 5, 168, true],
+    ["Sat", 125, 101, 149, false],
+    ["Sun", 149, 101, 168, true],
+  ]);
+  // Every text of the row, one a line, for the stylesheet to find the widest; the first has none before it.
+  assert.equal(placed[0].fit, "");
+  for (const tick of placed.slice(1)) assert.equal(tick.fit, texts.join("\n"));
 });
