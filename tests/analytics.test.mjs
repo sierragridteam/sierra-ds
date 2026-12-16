@@ -13,6 +13,8 @@ test("analytics runs only with a key and on a listed host", () => {
   assert.equal(analyticsEnabled(undefined, "grid.sierragridteam.org", hosts), false);
 });
 
+const JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c";
+
 test("a secret parameter loses its value and keeps its name; nothing else is rewritten", () => {
   assert.equal(
     scrubText("https://members.sierragridteam.org/auth/callback?token_hash=abc&type=email&next=%2Fdocs"),
@@ -24,31 +26,45 @@ test("a secret parameter loses its value and keeps its name; nothing else is rew
     "https://m.example/cb#access_token=&refresh_token=&type=recovery",
   );
   assert.equal(scrubText("https://m.example/cb?code=1&q=a%20b+c&flag"), "https://m.example/cb?code=&q=a%20b+c&flag");
-  assert.equal(scrubText("https://m.example/cb?code=1&code=2;token=3"), "https://m.example/cb?code=&code=;token=");
-  // Names nobody listed, but named like a credential.
-  assert.equal(
-    scrubText("/x?confirmation_token=a&invite_token=b&my.secret-thing=c&reset_password=d&X-Amz-Signature=e"),
-    "/x?confirmation_token=&invite_token=&my.secret-thing=&reset_password=&X-Amz-Signature=",
-  );
+  assert.equal(scrubText("https://m.example/cb?code=1&code=2&v=3"), "https://m.example/cb?code=&code=&v=3");
+  assert.equal(scrubText("token_hash=S&type=email"), "token_hash=&type=email");
 });
 
-test("credentials are found in relative addresses, hash routes, nested addresses and prose", () => {
+test("a parameter is secret by what its name contains, in any case, with brackets", () => {
+  assert.equal(
+    scrubText(
+      "/x?confirmation_token=S&Token_Hash=S&my.secret-thing=S&reset_password=S&X-Amz-Signature=S&api-key=S&auth_code=S&jwt=S&pwd=S&pass=S&sid=S&sig=S&session_id=S&hash=S&ticket=S&code[]=S&user[email]=S&user%5Bemail%5D=S&ok=1",
+    ),
+    "/x?confirmation_token=&Token_Hash=&my.secret-thing=&reset_password=&X-Amz-Signature=&api-key=&auth_code=&jwt=&pwd=&pass=&sid=&sig=&session_id=&hash=&ticket=&code[]=&user[email]=&user%5Bemail%5D=&ok=1",
+  );
+  for (const name of SECRET_PARAMS) assert.equal(scrubText(`/x?${name}=v&ok=1`), `/x?${name}=&ok=1`, name);
+});
+
+test("a secret value ends at its own separator, not at an encoded one inside it", () => {
+  assert.equal(scrubText("/x?password=ab%26SECRET&ok=1"), "/x?password=&ok=1");
+  assert.equal(scrubText("/x?password=ab%3BSECRET;x)]}"), "/x?password=");
+  assert.equal(scrubText("/login?email=SECmail%2Bx%26y@x.org"), "/login?email=");
+  assert.equal(scrubText("/x?token=abc)SECRET&z=1"), "/x?token=&z=1");
+  assert.equal(scrubText('<a href="/x?token=abc">'), '<a href="/x?token=">');
+  assert.equal(scrubText("failed for /x?token=abc (503)"), "failed for /x?token= (503)");
+});
+
+test("credentials are found in relative addresses, hash routes, nested addresses and other text", () => {
   assert.equal(scrubText("/auth/confirm?token_hash=secret&view=list"), "/auth/confirm?token_hash=&view=list");
   assert.equal(scrubText("//m.example/cb?code=secret"), "//m.example/cb?code=");
   assert.equal(scrubText("  https://m.example/cb?code=secret"), "  https://m.example/cb?code=");
   assert.equal(scrubText("https://m.example/#/cb?access_token=secret"), "https://m.example/#/cb?access_token=");
   assert.equal(
-    scrubText("https://m.example/login?next=%2Fauth%2Fconfirm%3Ftoken_hash%3Dsecret%26type%3Demail"),
-    "https://m.example/login?next=%2Fauth%2Fconfirm%3Ftoken_hash%3D%26type%3Demail",
+    scrubText("https://m.example/login?next=%2Fauth%2Fconfirm%3Ftoken_hash%3Dsecret%26type%3Demail&v=1"),
+    "https://m.example/login?next=%2Fauth%2Fconfirm%3Ftoken_hash%3D%26type%3Demail&v=1",
   );
   assert.equal(
-    scrubText("https://m.example/a?redirect_to=https%253A%252F%252Fx%252Fcb%253Fcode%253Dsecret%2526a%253D1"),
-    "https://m.example/a?redirect_to=https%253A%252F%252Fx%252Fcb%253Fcode%253D%2526a%253D1",
+    scrubText("/x?redirect=%2Fx%3Ftoken%3Da%2526SECRET%26keep%3D1&z=1"),
+    "/x?redirect=%2Fx%3Ftoken%3D%26keep%3D1&z=1",
   );
-  assert.equal(scrubText("https://user:secret@m.example/x"), "https://m.example/x");
   assert.equal(
-    scrubText("fetch failed for https://m.example/auth/confirm?token_hash=secret3 (503)"),
-    "fetch failed for https://m.example/auth/confirm?token_hash= (503)",
+    scrubText("https://m.example/a?redirect_to=https%253A%252F%252Fx%252Fcb%253Fcode%253Dsecret%2526a%253D1&b=2"),
+    "https://m.example/a?redirect_to=https%253A%252F%252Fx%252Fcb%253Fcode%253D%2526a%253D1&b=2",
   );
   assert.equal(
     scrubText('a:attr__href="/auth/confirm?token_hash=secret&v=1"nth-child="1"'),
@@ -56,33 +72,70 @@ test("credentials are found in relative addresses, hash routes, nested addresses
   );
 });
 
+test("passwords in an address, signed tokens and email addresses are removed wherever they are", () => {
+  assert.equal(scrubText("https://user:secret@m.example/x"), "https://m.example/x");
+  assert.equal(scrubText(`/cb#${JWT}`), "/cb#<token>");
+  assert.equal(scrubText(`upstream said {"access_token":"${JWT}"}`), 'upstream said {"access_token":"<token>"}');
+  assert.equal(scrubText("?login_hint=jane.doe+x@mail.example.org&ok=1"), "?login_hint=<email>&ok=1");
+  assert.equal(scrubText("?q=jane%40x.org&ok=1"), "?q=<email>&ok=1");
+  assert.equal(scrubText("/members/jane@x.org/edit"), "/members/<email>/edit");
+  assert.equal(scrubText("Write to info@sierragridteam.org today"), "Write to <email> today");
+});
+
 test("text with nothing secret is returned exactly as given", () => {
   for (const value of [
-    "https://grid.sierragridteam.org/roads/?road=hwy4&from=2026-11-01#closures",
-    "https://grid.sierragridteam.org/mesh/reach/?gateway=ab12&zipcode=95223&keyword=x&encoded=1",
+    "https://grid.sierragridteam.org/roads/?road=hwy4&from=2026-11-01T10:00:00Z#closures",
+    `https://grid.sierragridteam.org/mesh/packets/?packet=ab12cd34ab12cd34&at=2026-12-01T00:00:00.000Z&kind=ADVERT&gateway=${"a".repeat(64)}`,
+    "https://grid.sierragridteam.org/search/?q=ebbetts+pass&status=all&severity=SEVERE&pages=3&selection=none",
     "https://sierragridteam.org",
     "https://members.sierragridteam.org/resources#some%20id",
     "https://x.example/#/route?a=1",
+    "https://medium.com/@user/post",
     "",
     "$direct",
-    "code=abc is not in an address",
-    "mailto:a@b.c",
-    "Email us: a@b.c",
+    "the code is abc",
+    "a;b;c=1",
+    "TypeError: Cannot read properties of undefined (reading 'token')",
   ])
     assert.equal(scrubText(value), value);
 });
 
-test("private addresses lose their whole query and fragment", () => {
+test("private addresses lose their whole query and fragment, absolute or relative", () => {
   assert.equal(
     scrubText("https://members.sierragridteam.org/members?q=jane+doe#row-7", true),
     "https://members.sierragridteam.org/members",
   );
+  assert.equal(scrubText("/members?q=jane+doe#row-7", true), "/members");
   assert.equal(scrubText("https://members.sierragridteam.org/members#row-7", true), "https://members.sierragridteam.org/members");
   assert.equal(scrubText("https://members.sierragridteam.org/members", true), "https://members.sierragridteam.org/members");
+  // Inside other text an address is not recognised as one: only its secrets go.
   assert.equal(scrubText("failed for https://m.example/a?q=1&code=2", true), "failed for https://m.example/a?q=1&code=");
 });
 
+test("long text is scrubbed in time proportional to its length", () => {
+  for (const text of [
+    "a.".repeat(250_000),
+    "?" + "token".repeat(100_000),
+    "?" + "token.".repeat(100_000),
+    "v1.2-rc.".repeat(60_000),
+    "eyJ" + "a".repeat(300_000),
+    "&token=".repeat(70_000),
+    "https://".repeat(60_000),
+    ("a".repeat(64) + "@b.").repeat(7_000),
+  ]) {
+    const started = performance.now();
+    scrubText(text);
+    scrubText(text, true);
+    // About 0.3 s at worst on a laptop; the earlier patterns took 20 to 50 s on these.
+    assert.ok(performance.now() - started < 5_000, `${text.slice(0, 12)}… took ${performance.now() - started} ms`);
+  }
+});
+
 test("an event is named for its site and every text in it is scrubbed, however deep", () => {
+  let deep = { value: "/x?token=abc" };
+  for (let i = 0; i < 40; i++) deep = { inner: deep };
+  const cyclic = { href: "/x?code=abc" };
+  cyclic.self = cyclic;
   const event = prepareEvent(
     {
       properties: {
@@ -91,38 +144,28 @@ test("an event is named for its site and every text in it is scrubbed, however d
         $pathname: "/cb",
         count: 3,
         missing: null,
-        $set: { $current_url: "https://m.example/cb?code=1" },
-        $set_once: { $initial_current_url: "https://m.example/cb?code=1" },
+        $set: { $current_url: "https://m.example/cb?code=abc" },
         $elements: [{ tag_name: "a", attr__href: "/auth/confirm?token_hash=abc&v=1" }, { attr__action: "https://o.example/x?code=abc" }],
         $elements_chain: 'a:attr__href="/auth/confirm?token_hash=abc&v=1"',
         $exception_list: [{ value: "fetch failed for https://m.example/cb?token_hash=abc", stacktrace: { frames: [{ filename: "https://m.example/_astro/a.js?v=1" }] } }],
+        deep,
+        cyclic,
       },
-      $set: { $current_url: "https://m.example/cb?code=1" },
-      $set_once: { $initial_referrer: "https://m.example/a?token=1" },
+      $set: { $current_url: "https://m.example/cb?code=abc" },
+      $set_once: { $initial_referrer: "https://m.example/a?token=abc" },
     },
     "members",
   );
-  assert.deepEqual(event, {
-    properties: {
-      $current_url: "https://m.example/cb?token_hash=",
-      $referrer: "https://m.example/login?email=",
-      $pathname: "/cb",
-      count: 3,
-      missing: null,
-      site: "members",
-      $set: { $current_url: "https://m.example/cb?code=" },
-      $set_once: { $initial_current_url: "https://m.example/cb?code=" },
-      $elements: [{ tag_name: "a", attr__href: "/auth/confirm?token_hash=&v=1" }, { attr__action: "https://o.example/x?code=" }],
-      $elements_chain: 'a:attr__href="/auth/confirm?token_hash=&v=1"',
-      $exception_list: [{ value: "fetch failed for https://m.example/cb?token_hash=", stacktrace: { frames: [{ filename: "https://m.example/_astro/a.js?v=1" }] } }],
-    },
-    $set: { $current_url: "https://m.example/cb?code=" },
-    $set_once: { $initial_referrer: "https://m.example/a?token=" },
-  });
-  assert.deepEqual(prepareEvent({}, "grid"), { properties: { site: "grid" } });
+  assert.equal(event.properties.site, "members");
+  assert.equal(event.properties.$current_url, "https://m.example/cb?token_hash=");
+  assert.equal(event.properties.$referrer, "https://m.example/login?email=");
+  assert.equal(event.properties.count, 3);
+  assert.equal(event.properties.missing, null);
+  assert.deepEqual(event.properties.$elements, [{ tag_name: "a", attr__href: "/auth/confirm?token_hash=&v=1" }, { attr__action: "https://o.example/x?code=" }]);
+  assert.equal(event.properties.$exception_list[0].stacktrace.frames[0].filename, "https://m.example/_astro/a.js?v=1");
+  assert.equal(event.properties.cyclic.self, event.properties.cyclic);
+  assert.equal(event.$set_once.$initial_referrer, "https://m.example/a?token=");
+  event.properties.cyclic = undefined;
   assert.equal(JSON.stringify(event).includes("abc"), false);
-});
-
-test("the listed parameters are all caught by the pattern", () => {
-  for (const name of SECRET_PARAMS) assert.equal(scrubText(`/x?${name}=v`), `/x?${name}=`, name);
+  assert.deepEqual(prepareEvent({}, "grid"), { properties: { site: "grid" } });
 });

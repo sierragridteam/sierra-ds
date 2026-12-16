@@ -19,20 +19,22 @@ import Analytics from "@sierragridteam/design-system/components/Analytics.astro"
     <p><button class="btn btn--outline btn--sm" type="button" id="sign-in">Sign in</button>
       <button class="btn btn--outline btn--sm" type="button" id="sign-out">Sign out</button>
       <button class="btn btn--outline btn--sm" type="button" id="fail">Throw</button>
-      <button class="btn btn--outline btn--sm" type="button" id="reject">Reject</button></p>
+      <button class="btn btn--outline btn--sm" type="button" id="reject">Reject</button>
+      <button class="btn btn--outline btn--sm" type="button" id="mark">Mark</button></p>
     <p><button class="btn btn--ghost btn--sm" type="button" data-analytics-consent hidden>Cookies</button></p>
   </main>
   <Analytics key="phc_demo" site="demo" hosts={["127.0.0.1", "localhost"]} apiHost="/ingest" countAutomated />
 </BaseLayout>
 
 <script>
-  import { identify, resetIdentity } from "@sierragridteam/design-system/lib/analytics";
+  import { capture, identify, resetIdentity } from "@sierragridteam/design-system/lib/analytics";
   // A member's page names them as it loads, before or after analytics starts.
   if (new URLSearchParams(location.search).has("member")) identify("member-1", { role: "member" });
   document.addEventListener("click", (event) => {
     const id = (event.target as Element).closest("button")?.id;
     if (id === "sign-in") identify("member-1", { role: "member" });
     if (id === "sign-out") void resetIdentity().then(() => document.body.setAttribute("data-signed-out", ""));
+    if (id === "mark") capture("mark");
     if (id === "fail")
       setTimeout(() => {
         throw new Error("demo failure");

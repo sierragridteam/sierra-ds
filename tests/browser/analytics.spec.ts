@@ -42,11 +42,14 @@ const stored = (page: Page) =>
 /** Requests that left the page's origin or were not an event post: there must be none. */
 const stray = (requests: string[]) =>
   requests.filter((request) => !request.includes(` ${ORIGIN}/`) || (request.includes("/ingest/") && request !== `POST ${ORIGIN}/ingest/e/`));
-/** An error is reported after anything recorded before it, so its arrival flushes the question "was X sent?". */
+/**
+ * Events leave in batches every few seconds. A marker recorded now travels in the same queue as
+ * anything recorded before it, so once it has arrived, "was X sent?" has its answer.
+ */
 async function flush(page: Page, events: Sent[]) {
-  const before = named(events, "$exception").length;
-  await page.getByRole("button", { name: "Throw" }).click();
-  await expect.poll(() => named(events, "$exception").length, { timeout: 15_000 }).toBe(before + 1);
+  const before = named(events, "mark").length;
+  await page.getByRole("button", { name: "Mark" }).click();
+  await expect.poll(() => named(events, "mark").length, { timeout: 15_000 }).toBe(before + 1);
 }
 
 test("before a choice the visit is counted and nothing is kept on the device", async ({ page }) => {
@@ -80,9 +83,10 @@ test("a credential in a link, a navigation or an error message is never sent or 
   await expect.poll(() => named(events, "$pageview").at(-1)?.properties.$current_url).toBe(
     `${ORIGIN}/compat/analytics-next/?token_hash=<masked>&view=list`,
   );
-  await flush(page, events);
+  await expect
+    .poll(() => named(events, "$exception").some((event) => JSON.stringify(event).includes("fetch failed for")), { timeout: 15_000 })
+    .toBe(true);
   expect(named(events, "$autocapture").length).toBeGreaterThan(0);
-  expect(named(events, "$exception").some((event) => JSON.stringify(event).includes("fetch failed for"))).toBe(true);
   expect(JSON.stringify(named(events, "$autocapture"))).toContain("token_hash=&view=list");
   expect(JSON.stringify(events)).not.toContain("secret");
   expect((await stored(page)).all).not.toContain("secret");
@@ -135,7 +139,7 @@ test("allowing sets the cookies; asking again and declining removes them", async
   expect(state.cookie).toContain("sierra_analytics_consent=0");
   expect(state.local).toEqual([]);
   expect(state.session).toEqual([]);
-  expect(named(events, "$exception").at(-1)?.properties.$cookieless_mode).toBe(true);
+  expect(named(events, "mark").at(-1)?.properties.$cookieless_mode).toBe(true);
 });
 
 test("a member is named only with cookies allowed, and sign-out keeps the choice", async ({ page }) => {
@@ -155,7 +159,7 @@ test("a member is named only with cookies allowed, and sign-out keeps the choice
   await expect(panel(page)).toBeHidden();
   expect((await stored(page)).cookie).toContain("sierra_analytics_consent=1");
   await flush(page, events);
-  const last = named(events, "$exception").at(-1)!;
+  const last = named(events, "mark").at(-1)!;
   expect(last.properties.distinct_id).not.toBe("member-1");
   expect(last.properties.$cookieless_mode).toBeFalsy();
 });
@@ -169,14 +173,68 @@ test("a returning member who allowed cookies is named as the page loads", async 
   expect(named(events, "$identify")[0].properties.distinct_id).toBe("member-1");
 });
 
-test("without a key, or on a host that is not listed, nothing is loaded, asked or sent", async ({ page }) => {
+test("what the browser keeps is scrubbed too: the entry address and the referrer", async ({ page }) => {
+  const { events } = await record(page);
+  // As after a sign-in link: the page before had the credential in its address.
+  await page.goto("/compat/analytics/?Token_Hash=SECa&reset_password=SECb&next=%2Fcb%3Fcode%3DSECc&who=jane%40x.org", {
+    referer: `${ORIGIN}/auth/callback?code=SECd&x=1`,
+  });
+  expect(await page.evaluate(() => document.referrer)).toContain("SECd");
+  await panel(page).getByRole("button", { name: "Allow" }).click();
+  await expect.poll(async () => (await stored(page)).cookies).toContain("ph_phc_demo_posthog");
+  await flush(page, events);
+  for (const kept of [(await stored(page)).all, JSON.stringify(events)]) {
+    expect(decodeURIComponent(kept)).not.toMatch(/SEC[a-d]|jane/);
+  }
+  expect(JSON.stringify(events)).toContain("/auth/callback?code=&x=1");
+  await page.reload();
+  await flush(page, events);
+  expect(decodeURIComponent((await stored(page)).all)).not.toMatch(/SEC[a-d]|jane/);
+});
+
+test("an uncaught error and an unhandled rejection are reported", async ({ page }) => {
+  const { events } = await record(page);
+  await page.goto("/compat/analytics/");
+  await expect(panel(page)).toBeVisible();
+  await page.getByRole("button", { name: "Throw" }).click();
+  await page.getByRole("button", { name: "Reject" }).click();
+  await expect.poll(() => named(events, "$exception").length, { timeout: 15_000 }).toBe(2);
+  const sent = JSON.stringify(named(events, "$exception"));
+  expect(sent).toContain("demo failure");
+  expect(sent).toContain("fetch failed for https://m.example/auth/confirm?token_hash=");
+  expect(sent).not.toContain("secret");
+});
+
+test("answering the first question by keyboard leaves focus on a control, not the top of the page", async ({ page }) => {
+  await record(page);
+  await page.goto("/compat/analytics/");
+  await panel(page).getByRole("button", { name: "No cookies" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(panel(page)).toBeHidden();
+  await expect(page.getByRole("button", { name: "Cookies" })).toBeFocused();
+});
+
+test("on a host that is not listed nothing is loaded, asked or sent, and its controls are left alone", async ({ page }) => {
   const { events, requests } = await record(page);
   await page.goto("/compat/analytics-off/");
-  await expect(page.locator("sierra-analytics")).toHaveCount(1);
+  await expect(page.locator("sierra-analytics")).toHaveCount(3);
   await page.waitForLoadState("networkidle");
-  await expect(panel(page)).toBeHidden();
   await expect(page.getByRole("button", { name: "Cookies" })).toBeHidden();
+  await page.getByRole("link", { name: "A link that stays a link" }).click();
+  await expect(page).toHaveURL(/#followed$/);
+  await expect(page.locator(".consent:visible")).toHaveCount(0);
   expect(requests.filter((request) => /analytics-client|ingest/.test(request))).toEqual([]);
   expect(events).toEqual([]);
   expect((await stored(page)).cookies).toEqual([]);
+});
+
+test("without a key no question is rendered, nothing is loaded, and a sign-out still finishes", async ({ page }) => {
+  const { events, requests } = await record(page);
+  await page.goto("/compat/analytics-nokey/");
+  await expect(page.locator(".consent")).toHaveCount(0);
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-signed-out", "off");
+  await expect(page.getByRole("button", { name: "Cookies" })).toBeHidden();
+  expect(requests.filter((request) => /analytics-client|ingest/.test(request))).toEqual([]);
+  expect(events).toEqual([]);
 });

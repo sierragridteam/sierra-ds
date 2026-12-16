@@ -49,9 +49,10 @@ export const CONSENT_OPEN_EVENT = "sierra:analytics-consent-open";
 const DEFAULT_API_HOST = "https://us.i.posthog.com";
 
 /**
- * Query and fragment parameters that carry a credential or an address.
- * PostHog masks these in what it keeps on the device (the entry address);
- * `scrubText` removes them, and anything named like them, from what is sent.
+ * Query parameters that carry a credential or an address, for PostHog's own
+ * masking of the page address. `scrubText` is what the guarantee rests on:
+ * it catches these and anything named like them, in what is sent and in
+ * what PostHog keeps on the device.
  */
 export const SECRET_PARAMS: readonly string[] = [
   "access_token",
@@ -77,20 +78,24 @@ export const SECRET_PARAMS: readonly string[] = [
   "email",
 ];
 
+// A parameter is secret when its name contains one of these, or is one of
+// the short names. Broad on purpose: a harmless parameter that loses its
+// value ("zipcode", "keyword") costs a detail in a report, a credential that
+// keeps its value cannot be taken back.
 const SECRET_NAME =
-  "(?:[\\w.\\-]*(?:token|secret|password|passwd|signature|otp)[\\w.\\-]*|code|key|apikey|api_key|email|session|sig)";
-// A parameter is found wherever it follows "?", "&", "#" or ";", written
-// plainly or percent-encoded any number of times (an address inside a
-// "next=" parameter), in a whole address or inside other text: a link's
-// href in a click, a message in an error report.
-const ENCODED = "%(?:25)*";
-const SECRET_PARAM = new RegExp(
-  `([?&#;]|${ENCODED}(?:3F|26|23|3B))(${SECRET_NAME})(=|${ENCODED}3D)(?:(?!${ENCODED}(?:26|23|3B))[^&#;\\s"'<>)\\]}])*`,
-  "gi",
-);
-const USERINFO = /(\b[a-z][a-z0-9+.\-]*:\/\/)[^/?#@\s"'<>]+@/gi;
-const WHOLE_URL = /^\s*https?:\/\/\S+\s*$/i;
+  /token|secret|passw|pwd|signature|otp|key|code|session|jwt|auth|hash|ticket|credential|email/i;
+const SECRET_SHORT_NAME = /^(?:sig|sid|pass)$/i;
 
+// "name=" after a separator, written plainly or percent-encoded any number
+// of times (an address inside a "next=" parameter), or at the very start of
+// the text. Group 2 is how many times the separator is encoded.
+const PARAM_HEAD =
+  /(^|[?&#;]|%((?:25){0,4})(?:3F|26|23|3B))((?:[\w.\-\[\]]|%5B|%5D){1,80})(=|%(?:25){0,4}3D)/gi;
+const USERINFO = /\b((?:https?|wss?|ftp):\/\/)[^/?#@\s"'<>]{1,256}@/gi;
+// Three base64url parts: a signed token (a Supabase session is one).
+const JWT = /\beyJ[\w\-]{8,4096}\.[\w\-]{8,4096}\.[\w\-]{8,1024}/g;
+const EMAIL = /[\w.+\-]{1,64}(?:@|%40)[a-z0-9\-]{1,63}(?:\.[a-z0-9\-]{1,63}){1,8}/gi;
+const WHOLE_ADDRESS = /^\s*(?:https?:\/\/|\/)\S*$/i;
 /** Pure: whether analytics runs for this key on this host. */
 export function analyticsEnabled(
   key: string | undefined,
@@ -100,34 +105,78 @@ export function analyticsEnabled(
   return Boolean(key?.trim()) && hosts.includes(hostname.toLowerCase());
 }
 
+/** Where the value starting at `from` ends: at the next separator no more encoded than its own. */
+function valueEnd(text: string, from: number, encoded: number, semicolon: boolean): number {
+  for (let i = from; i < text.length; i++) {
+    const char = text[i];
+    if (char === "&" || char === "#" || char === '"' || char === "'" || char === "<" || char === ">") return i;
+    if (char === ";" && semicolon) return i;
+    if (char === " " || char === "\n" || char === "\t" || char === "\r") return i;
+    if (char !== "%" || encoded < 0) continue;
+    // "%26", "%2526", …: a separator of the enclosing address, up to our own level.
+    let j = i + 1;
+    let level = 0;
+    while (level < encoded && text.startsWith("25", j)) {
+      j += 2;
+      level++;
+    }
+    const code = text.slice(j, j + 2).toUpperCase();
+    if (code === "26" || code === "23" || (code === "3B" && semicolon)) return i;
+  }
+  return text.length;
+}
+
+function scrubParams(text: string): string {
+  PARAM_HEAD.lastIndex = 0;
+  let out = "";
+  let copied = 0;
+  for (let head = PARAM_HEAD.exec(text); head; head = PARAM_HEAD.exec(text)) {
+    const [whole, separator, levels, name] = head;
+    const plainName = name.replace(/%5B|%5D|[\[\]]/gi, "");
+    const start = head.index + whole.length;
+    if (SECRET_NAME.test(plainName) || SECRET_SHORT_NAME.test(plainName)) {
+      const encoded = levels === undefined ? -1 : levels.length / 2;
+      const end = valueEnd(text, start, encoded, /^(?:;|%(?:25)*3B)$/i.test(separator));
+      out += text.slice(copied, start);
+      copied = end;
+      PARAM_HEAD.lastIndex = end;
+    } else if (whole.length === 0) PARAM_HEAD.lastIndex++;
+  }
+  return copied ? out + text.slice(copied) : text;
+}
+
 /**
- * Pure: text without the credentials an address in it carries. The value of
- * every secret parameter is removed and its name kept ("?code=&next=/"), so
- * nothing else in the text is rewritten. "user:password@" goes too.
+ * Pure: text without the credentials and addresses of people that an
+ * address in it carries. A parameter named like a secret keeps its name and
+ * loses its value ("?code=&next=/"), wherever it is: a whole address, a
+ * relative one, one nested in another parameter, one inside other text.
+ * "user:password@", signed tokens (JWTs) and email addresses go too.
  * `privateUrls` also drops the whole query and fragment when the text is one
- * http(s) address.
+ * address, absolute or starting with "/".
+ *
+ * It does not understand prose: a secret that is a path segment, or sits in
+ * a message with no "name=" before it, stays. Keep those out of addresses
+ * and error messages.
  */
 export function scrubText(value: string, privateUrls = false): string {
-  if (privateUrls && WHOLE_URL.test(value)) {
+  if (privateUrls && WHOLE_ADDRESS.test(value)) {
     const end = value.search(/[?#]/);
     if (end !== -1) value = value.slice(0, end);
   }
-  return value.replace(SECRET_PARAM, "$1$2$3").replace(USERINFO, "$1");
+  return scrubParams(value)
+    .replace(USERINFO, "$1")
+    .replace(JWT, "<token>")
+    .replace(EMAIL, "<email>");
 }
 
-const MAX_DEPTH = 12;
-
-function scrubValue(value: unknown, privateUrls: boolean, depth: number): unknown {
-  if (typeof value === "string") return scrubText(value, privateUrls);
-  if (!value || typeof value !== "object" || depth >= MAX_DEPTH) return value;
-  if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i++)
-      value[i] = scrubValue(value[i], privateUrls, depth + 1);
-    return value;
-  }
+/** Pure: `value` with every text in it scrubbed, in place, however deep. */
+export function scrubDeep<T>(value: T, privateUrls = false, seen = new WeakSet<object>()): T {
+  if (typeof value === "string") return scrubText(value, privateUrls) as T;
+  if (!value || typeof value !== "object" || seen.has(value)) return value;
+  seen.add(value);
   const record = value as Record<string, unknown>;
   for (const name of Object.keys(record))
-    record[name] = scrubValue(record[name], privateUrls, depth + 1);
+    record[name] = scrubDeep(record[name], privateUrls, seen);
   return value;
 }
 
@@ -150,9 +199,10 @@ export function prepareEvent<T extends AnalyticsEvent>(
 ): T {
   event.properties ??= {};
   event.properties.site = site;
-  scrubValue(event.properties, privateUrls, 0);
-  scrubValue(event.$set, privateUrls, 0);
-  scrubValue(event.$set_once, privateUrls, 0);
+  const seen = new WeakSet<object>();
+  scrubDeep(event.properties, privateUrls, seen);
+  scrubDeep(event.$set, privateUrls, seen);
+  scrubDeep(event.$set_once, privateUrls, seen);
   return event;
 }
 
@@ -214,7 +264,7 @@ function withClient(run: (ready: AnalyticsClient) => void): Promise<void> {
 
 /**
  * The reader's choice about cookies; "off" when analytics is not running.
- * Waits for startAnalytics.
+ * Waits for startAnalytics: call that first, on every page.
  */
 export async function getConsent(): Promise<Consent> {
   const ready = await client;
@@ -256,12 +306,15 @@ export function identify(
 /**
  * Sign-out: later events belong to nobody. The cookie choice is kept. The
  * identity is in a cookie shared by every Sierra site, so wait for the
- * promise (briefly) before leaving the page, or the next page is still the
- * member's.
+ * promise before leaving the page, or the next page is still the member's.
+ * It settles within two seconds whatever happens.
  */
 export function resetIdentity(): Promise<void> {
   identity = undefined;
-  return withClient((ready) => ready.reset());
+  return Promise.race([
+    withClient((ready) => ready.reset()),
+    new Promise<void>((resolve) => setTimeout(resolve, 2000)),
+  ]);
 }
 
 /** Record a named event. */

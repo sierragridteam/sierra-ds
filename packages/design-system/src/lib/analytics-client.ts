@@ -16,6 +16,7 @@ import {
   CONSENT_COOKIE,
   SECRET_PARAMS,
   prepareEvent,
+  scrubDeep,
   type AnalyticsClient,
 } from "./analytics";
 
@@ -60,8 +61,8 @@ export function createAnalyticsClient(
     disable_external_dependency_loading: true,
     advanced_disable_flags: true,
     opt_out_useragent_filter: options.countAutomated,
-    // What PostHog keeps on the device (the address the visit began at) never
-    // passes before_send: have it mask the same parameters there.
+    // Mask the listed parameters in the page address as PostHog reads it.
+    // What it keeps on the device is scrubbed in full below (scrubStored).
     mask_personal_data_properties: true,
     custom_personal_data_properties: [...SECRET_PARAMS],
     before_send: (event) =>
@@ -73,11 +74,29 @@ export function createAnalyticsClient(
     },
   });
 
+  // PostHog keeps the address and the referrer the visit began with (in its
+  // cookie, when cookies are allowed), and those never pass before_send.
+  const scrubStored = () => {
+    for (const store of [posthog.persistence, posthog.sessionPersistence]) {
+      if (!store) continue;
+      const changed: Record<string, unknown> = {};
+      for (const [name, value] of Object.entries(store.props)) {
+        const before = JSON.stringify(value);
+        if (before === undefined) continue;
+        const after = scrubDeep(JSON.parse(before) as unknown, privateUrls);
+        if (JSON.stringify(after) !== before) changed[name] = after;
+      }
+      if (Object.keys(changed).length) store.register(changed);
+    }
+  };
+  scrubStored();
+
   const consent = () => posthog.get_explicit_consent_status();
   const setConsent = (allow: boolean, announce = true) => {
-    if (allow)
+    if (allow) {
       posthog.opt_in_capturing(announce ? undefined : { captureEventName: false });
-    else {
+      scrubStored();
+    } else {
       posthog.opt_out_capturing();
       // PostHog clears its cookies and localStorage; its tab id is left behind.
       try {
@@ -98,6 +117,7 @@ export function createAnalyticsClient(
       // choice is the browser's, not the account's: put it back.
       const before = consent();
       posthog.reset();
+      scrubStored();
       if (before !== "pending") setConsent(before === "granted", false);
     },
     capture: (event, properties) => {

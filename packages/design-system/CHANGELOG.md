@@ -12,18 +12,21 @@
   covers them, each event carrying the site's name in `site`. Place
   `<Analytics key={import.meta.env.PUBLIC_POSTHOG_KEY} site="grid"
   hosts={["grid.sierragridteam.org"]} />` once in the shell's `<body>`. It
-  renders nothing without a key and loads nothing on a host that is not
-  listed. It asks the reader once whether cookies may be used: until they
+  renders no question without a key and loads nothing on a host that is
+  not listed. It asks the reader once whether cookies may be used: until they
   allow them, and when they decline, visits are counted and nothing is kept
   on the device but the answer (the `sierra_analytics_consent` cookie and
   the time of a refusal beside it). The answer is on the parent domain, so
   it holds on every subdomain. A link or button with
   `data-analytics-consent` asks again. `identify()` names a signed-in person
   once cookies are allowed and `resetIdentity()` forgets them; `capture()`
-  and `captureError()` record an event and a caught error. Credentials are
-  removed from every text an event carries: page addresses, link targets in
-  clicks, error messages (`privateUrls` removes the whole query and fragment
-  of an address). `posthog-js` is bundled into its own chunk and loaded on
+  and `captureError()` record an event and a caught error. Credentials
+  and email addresses are removed from what is sent and from what PostHog
+  keeps in the browser: a parameter named like a secret loses its value in
+  any address or text, and passwords in an address, signed tokens and email
+  addresses go wherever they are (`privateUrls` removes the whole query and
+  fragment of an address). The package README says what this does not
+  catch. `posthog-js` is bundled into its own chunk and loaded on
   demand; no script comes from another origin, so a script policy of
   `'self'` holds. A site with a `connect-src` policy adds
   `https://us.i.posthog.com`.

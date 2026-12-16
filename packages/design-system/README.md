@@ -314,8 +314,9 @@ import Analytics from '@sierragridteam/design-system/components/Analytics.astro'
 <Analytics key={import.meta.env.PUBLIC_POSTHOG_KEY} site="grid" hosts={['grid.sierragridteam.org']} />
 ```
 
-- Without a key it renders nothing, and on a host that is not in `hosts` it
-  sends nothing: development, previews and tests stay out of the counts.
+- Without a key it renders no question, and on a host that is not in `hosts`
+  it loads and sends nothing: development, previews and tests stay out of the
+  counts.
   Events from automated browsers are dropped as well; an end-to-end test that
   needs them passes `countAutomated` (and its own `apiHost` to intercept).
 - Every event carries `site`, beside PostHog's `$host`. Page views (also after
@@ -331,11 +332,18 @@ import Analytics from '@sierragridteam/design-system/components/Analytics.astro'
 - Give readers a way back to the question: `<button type="button"
   data-analytics-consent hidden>Cookies</button>` in a footer or menu. It is
   revealed only where analytics runs.
-- Credentials are removed from every text an event carries: page addresses,
-  link and form targets in clicks, error messages. A parameter named like one
-  (`token_hash`, `code`, `access_token`, `email`, anything containing `token`,
-  `secret`, `password`, `signature`) keeps its name and loses its value.
-  `privateUrls` removes the whole query and fragment of an address.
+- Credentials and email addresses are removed from what is sent and from
+  what PostHog keeps in the browser (the address and referrer a visit began
+  with). In any text, a parameter named like a secret (its name contains
+  `token`, `code`, `key`, `hash`, `auth`, `session`, `passw`, `email` and the
+  like) keeps its name and loses its value, in a page address, a link or form
+  target in a click, a nested `next=` address or an error message. A
+  `user:password@` part, a signed token (JWT) and an email address go
+  wherever they appear. `privateUrls` also removes the whole query and
+  fragment of an address. It does not read prose: a secret that is a path
+  segment, or sits in an error message with no `name=` before it, is sent as
+  it is. A page that receives a credential in its address should drop it
+  (`history.replaceState`) before it does anything else.
 - The PostHog library is bundled in its own chunk and loaded on demand. No
   script comes from another origin. With a `connect-src` policy, allow
   `https://us.i.posthog.com`.
@@ -345,12 +353,15 @@ import Analytics from '@sierragridteam/design-system/components/Analytics.astro'
 `lib/analytics` has the rest. `identify(id, properties)` after sign-in names
 the person once cookies are allowed; without them the visit stays anonymous.
 `resetIdentity()` at sign-out returns a promise: wait for it before leaving
-the page, because the identity is in a cookie every Sierra site shares.
+the page, because the identity is in a cookie every Sierra site shares (a
+member who allowed cookies is the same person on each of them). It settles
+within two seconds whatever happens, and at once where analytics is off.
 `capture(name, properties)` records an event and `captureError(error)` an
 error the page caught itself. A site that draws the question in its own
 design calls `startAnalytics(options)`, then `getConsent()`,
 `setConsent(allow)` and `openConsent()`. All of these may be called before
-`startAnalytics`; they take effect once it has run.
+`startAnalytics`; they take effect once it has run, so a page must run it
+(`Analytics` does) or they wait for good.
 
 ## Times
 
