@@ -1,0 +1,17 @@
+---
+/** Second page for the analytics tests: reached by a ClientRouter navigation. */
+import { ClientRouter } from "astro:transitions";
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import Analytics from "@sierragridteam/design-system/components/Analytics.astro";
+---
+
+<BaseLayout title="Analytics, next" description="Analytics after a navigation">
+  <ClientRouter slot="head" />
+  <main class="page">
+    <h1>Next</h1>
+    <p><a id="back" href="/compat/analytics/">Back</a></p>
+    <p><button class="btn btn--outline btn--sm" type="button" id="fail">Throw</button></p>
+    <p><button class="btn btn--ghost btn--sm" type="button" data-analytics-consent hidden>Cookies</button></p>
+  </main>
+  <Analytics key="phc_demo" site="demo" hosts={["127.0.0.1", "localhost"]} apiHost="/ingest" countAutomated />
+</BaseLayout>

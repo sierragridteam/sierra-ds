@@ -1,0 +1,21 @@
+---
+/** Analytics on a host that is not listed, and without a key: both must stay silent. */
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import Analytics from "@sierragridteam/design-system/components/Analytics.astro";
+---
+
+<BaseLayout title="Analytics, off" description="Analytics where it must not run">
+  <main class="page">
+    <h1>Off</h1>
+    <p><button class="btn btn--ghost btn--sm" type="button" data-analytics-consent hidden>Cookies</button></p>
+  </main>
+  <Analytics key="phc_demo" site="demo" hosts={["grid.sierragridteam.org"]} apiHost="/ingest" countAutomated />
+  <Analytics key={undefined} site="demo" hosts={["127.0.0.1"]} apiHost="/ingest" countAutomated />
+  <Analytics key="" site="demo" hosts={["127.0.0.1"]} apiHost="/ingest" countAutomated />
+</BaseLayout>
+
+<script>
+  import { identify, capture } from "@sierragridteam/design-system/lib/analytics";
+  identify("member-1");
+  capture("anything");
+</script>

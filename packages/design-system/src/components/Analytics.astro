@@ -92,6 +92,8 @@ const options = { key, site, hosts, autocapture, privateUrls, apiHost, countAuto
         JSON.parse(this.dataset.options ?? "{}") as AnalyticsOptions,
       );
 
+      // The control that asked for the question again; focus returns to it.
+      let opener: HTMLElement | null = null;
       const show = (focus: boolean) => {
         panel.hidden = false;
         if (focus) panel.querySelector<HTMLElement>("button")?.focus();
@@ -104,7 +106,10 @@ const options = { key, site, hosts, autocapture, privateUrls, apiHost, countAuto
           )?.dataset.consent;
           if (!choice) return;
           setConsent(choice === "allow");
+          const hadFocus = panel.contains(document.activeElement);
           panel.hidden = true;
+          if (hadFocus && opener?.isConnected) opener.focus();
+          opener = null;
         },
         { signal },
       );
@@ -114,11 +119,12 @@ const options = { key, site, hosts, autocapture, privateUrls, apiHost, countAuto
       document.addEventListener(
         "click",
         (event) => {
-          const opener = (event.target as Element).closest?.(
+          const target = (event.target as Element).closest?.<HTMLElement>(
             "[data-analytics-consent]",
           );
-          if (!opener) return;
+          if (!target) return;
           event.preventDefault();
+          opener = target;
           openConsent();
         },
         { signal },

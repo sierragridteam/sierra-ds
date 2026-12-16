@@ -322,25 +322,35 @@ import Analytics from '@sierragridteam/design-system/components/Analytics.astro'
   a ClientRouter navigation), clicks and uncaught errors are recorded;
   `autocapture={false}` leaves clicks out where pages hold private data.
 - The reader is asked once whether cookies may be used. Until they allow
-  them, and when they decline, visits are counted with nothing stored on the
-  device (PostHog's cookieless mode: enable it in the project's settings, or
-  those visits are discarded). The answer is the `sierra_analytics_consent`
-  cookie on the parent domain, so it holds on every subdomain.
+  them, and when they decline, visits are counted and nothing is kept on the
+  device but the answer (PostHog's cookieless mode: enable it in the
+  project's settings, or those visits are discarded). The answer is the
+  `sierra_analytics_consent` cookie, with the time of a refusal beside it, on
+  the parent domain, so it holds on every subdomain. PostHog tests whether
+  storage works with entries it removes at once.
 - Give readers a way back to the question: `<button type="button"
   data-analytics-consent hidden>Cookies</button>` in a footer or menu. It is
   revealed only where analytics runs.
-- Credentials (`token_hash`, `code`, `access_token`, `email` and the like) are
-  removed from every recorded address. `privateUrls` removes the whole query
-  and fragment.
+- Credentials are removed from every text an event carries: page addresses,
+  link and form targets in clicks, error messages. A parameter named like one
+  (`token_hash`, `code`, `access_token`, `email`, anything containing `token`,
+  `secret`, `password`, `signature`) keeps its name and loses its value.
+  `privateUrls` removes the whole query and fragment of an address.
 - The PostHog library is bundled in its own chunk and loaded on demand. No
   script comes from another origin. With a `connect-src` policy, allow
   `https://us.i.posthog.com`.
+- `posthog-js` brings in `core-js`, whose install script only prints a
+  notice: add `core-js: false` under `allowBuilds` in `pnpm-workspace.yaml`.
 
-`lib/analytics` has the rest: `identify(id, properties)` after sign-in (it
-takes effect only once cookies are allowed) and `resetIdentity()` at sign-out,
-`capture(name, properties)`, `captureError(error)` for an error the page
-caught itself, and `getConsent()`, `setConsent(allow)`, `openConsent()` with
-`startAnalytics(options)` for a site that draws the question in its own design.
+`lib/analytics` has the rest. `identify(id, properties)` after sign-in names
+the person once cookies are allowed; without them the visit stays anonymous.
+`resetIdentity()` at sign-out returns a promise: wait for it before leaving
+the page, because the identity is in a cookie every Sierra site shares.
+`capture(name, properties)` records an event and `captureError(error)` an
+error the page caught itself. A site that draws the question in its own
+design calls `startAnalytics(options)`, then `getConsent()`,
+`setConsent(allow)` and `openConsent()`. All of these may be called before
+`startAnalytics`; they take effect once it has run.
 
 ## Times
 

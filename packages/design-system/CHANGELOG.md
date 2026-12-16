@@ -2,23 +2,31 @@
 
 ## 0.10.0
 
+- **To migrate:** the package now depends on `posthog-js`, which brings in
+  `core-js` and its install script (it only prints a notice). pnpm stops a
+  frozen install on a build script nobody has decided about, so add
+  `core-js: false` under `allowBuilds` in the site's `pnpm-workspace.yaml`
+  when taking this version, whether or not the site uses analytics.
 - `Analytics.astro` and `lib/analytics`: visit counting and error reports
   through PostHog, the same on every Sierra site so one PostHog project
   covers them, each event carrying the site's name in `site`. Place
   `<Analytics key={import.meta.env.PUBLIC_POSTHOG_KEY} site="grid"
   hosts={["grid.sierragridteam.org"]} />` once in the shell's `<body>`. It
-  renders nothing without a key and sends nothing from a host that is not
+  renders nothing without a key and loads nothing on a host that is not
   listed. It asks the reader once whether cookies may be used: until they
-  allow them, and when they decline, visits are counted with nothing stored
-  on the device; the answer is a cookie on the parent domain, so it holds on
-  every subdomain. A link or button with `data-analytics-consent` asks again.
-  `identify()` and `resetIdentity()` name a signed-in person and forget them;
-  `capture()` and `captureError()` record an event and a caught error.
-  Credentials are removed from every recorded address (`privateUrls` removes
-  the whole query and fragment). The package now depends on `posthog-js`,
-  bundled into its own chunk and loaded on demand; no script comes from
-  another origin, so a script policy of `'self'` holds. A site with a
-  `connect-src` policy adds `https://us.i.posthog.com`. Nothing to migrate.
+  allow them, and when they decline, visits are counted and nothing is kept
+  on the device but the answer (the `sierra_analytics_consent` cookie and
+  the time of a refusal beside it). The answer is on the parent domain, so
+  it holds on every subdomain. A link or button with
+  `data-analytics-consent` asks again. `identify()` names a signed-in person
+  once cookies are allowed and `resetIdentity()` forgets them; `capture()`
+  and `captureError()` record an event and a caught error. Credentials are
+  removed from every text an event carries: page addresses, link targets in
+  clicks, error messages (`privateUrls` removes the whole query and fragment
+  of an address). `posthog-js` is bundled into its own chunk and loaded on
+  demand; no script comes from another origin, so a script policy of
+  `'self'` holds. A site with a `connect-src` policy adds
+  `https://us.i.posthog.com`.
 
 ## 0.9.13
 

@@ -7,8 +7,8 @@
  * previews and test runs send nothing.
  *
  * Cookies need the reader's consent. Until they allow them, and when they
- * decline, visits are counted without cookies or any other storage on the
- * device. The choice is one cookie on the parent domain, so it holds on every
+ * decline, visits are counted and nothing is kept on the device but the
+ * answer. The choice is one cookie on the parent domain, so it holds on every
  * subdomain. `Analytics.astro` renders the question; a site with its own
  * design asks it itself with `getConsent()` and `setConsent()`.
  *
@@ -48,24 +48,48 @@ export const CONSENT_OPEN_EVENT = "sierra:analytics-consent-open";
 
 const DEFAULT_API_HOST = "https://us.i.posthog.com";
 
-/** Query and fragment parameters that can carry a credential or an address. */
-const SECRET_PARAMS = new Set([
+/**
+ * Query and fragment parameters that carry a credential or an address.
+ * PostHog masks these in what it keeps on the device (the entry address);
+ * `scrubText` removes them, and anything named like them, from what is sent.
+ */
+export const SECRET_PARAMS: readonly string[] = [
   "access_token",
   "refresh_token",
   "provider_token",
   "provider_refresh_token",
   "id_token",
+  "confirmation_token",
+  "invite_token",
+  "recovery_token",
   "token",
   "token_hash",
   "code",
   "otp",
   "password",
   "secret",
+  "signature",
+  "sig",
+  "session",
   "key",
   "apikey",
   "api_key",
   "email",
-]);
+];
+
+const SECRET_NAME =
+  "(?:[\\w.\\-]*(?:token|secret|password|passwd|signature|otp)[\\w.\\-]*|code|key|apikey|api_key|email|session|sig)";
+// A parameter is found wherever it follows "?", "&", "#" or ";", written
+// plainly or percent-encoded any number of times (an address inside a
+// "next=" parameter), in a whole address or inside other text: a link's
+// href in a click, a message in an error report.
+const ENCODED = "%(?:25)*";
+const SECRET_PARAM = new RegExp(
+  `([?&#;]|${ENCODED}(?:3F|26|23|3B))(${SECRET_NAME})(=|${ENCODED}3D)(?:(?!${ENCODED}(?:26|23|3B))[^&#;\\s"'<>)\\]}])*`,
+  "gi",
+);
+const USERINFO = /(\b[a-z][a-z0-9+.\-]*:\/\/)[^/?#@\s"'<>]+@/gi;
+const WHOLE_URL = /^\s*https?:\/\/\S+\s*$/i;
 
 /** Pure: whether analytics runs for this key on this host. */
 export function analyticsEnabled(
@@ -76,58 +100,35 @@ export function analyticsEnabled(
   return Boolean(key?.trim()) && hosts.includes(hostname.toLowerCase());
 }
 
-function scrubParams(text: string): string {
-  const params = new URLSearchParams(text);
-  let changed = false;
-  for (const name of [...params.keys()]) {
-    if (!SECRET_PARAMS.has(name.toLowerCase())) continue;
-    params.delete(name);
-    changed = true;
+/**
+ * Pure: text without the credentials an address in it carries. The value of
+ * every secret parameter is removed and its name kept ("?code=&next=/"), so
+ * nothing else in the text is rewritten. "user:password@" goes too.
+ * `privateUrls` also drops the whole query and fragment when the text is one
+ * http(s) address.
+ */
+export function scrubText(value: string, privateUrls = false): string {
+  if (privateUrls && WHOLE_URL.test(value)) {
+    const end = value.search(/[?#]/);
+    if (end !== -1) value = value.slice(0, end);
   }
-  return changed ? params.toString() : text;
+  return value.replace(SECRET_PARAM, "$1$2$3").replace(USERINFO, "$1");
 }
 
-/**
- * Pure: an address without what must not leave the browser. Credentials in
- * the query or the fragment are always removed; `privateUrls` removes both
- * parts whole. A value that is not an http(s) address is returned unchanged.
- */
-export function scrubUrl(value: string, privateUrls = false): string {
-  if (!/^https?:\/\//i.test(value)) return value;
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
+const MAX_DEPTH = 12;
+
+function scrubValue(value: unknown, privateUrls: boolean, depth: number): unknown {
+  if (typeof value === "string") return scrubText(value, privateUrls);
+  if (!value || typeof value !== "object" || depth >= MAX_DEPTH) return value;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++)
+      value[i] = scrubValue(value[i], privateUrls, depth + 1);
     return value;
   }
-  if (privateUrls) {
-    if (!url.search && !url.hash) return value;
-    url.search = "";
-    url.hash = "";
-    return url.href;
-  }
-  const search = url.search ? scrubParams(url.search.slice(1)) : "";
-  // A fragment is scrubbed only when it is a parameter list (an OAuth
-  // "#access_token=…"); "#section" and "#/route" stay as they are.
-  const fragment = url.hash.slice(1);
-  const hash =
-    fragment.includes("=") && !fragment.startsWith("/")
-      ? scrubParams(fragment)
-      : fragment;
-  if (search === url.search.slice(1) && hash === fragment) return value;
-  url.search = search;
-  url.hash = hash;
-  return url.href;
-}
-
-function scrubRecord(
-  record: Record<string, unknown> | undefined,
-  privateUrls: boolean,
-): void {
-  if (!record) return;
-  for (const [name, value] of Object.entries(record)) {
-    if (typeof value === "string") record[name] = scrubUrl(value, privateUrls);
-  }
+  const record = value as Record<string, unknown>;
+  for (const name of Object.keys(record))
+    record[name] = scrubValue(record[name], privateUrls, depth + 1);
+  return value;
 }
 
 export interface AnalyticsEvent {
@@ -138,8 +139,9 @@ export interface AnalyticsEvent {
 
 /**
  * Pure: the last step before an event is sent. Names the site and scrubs
- * every address the event carries (the page, the referrer, the entry page and
- * the copies PostHog keeps on the person).
+ * every text the event carries, however deep: the page, the referrer, the
+ * entry page, the copies PostHog keeps on the person, the elements of a
+ * click (a link's href, a form's action) and the messages of an error.
  */
 export function prepareEvent<T extends AnalyticsEvent>(
   event: T,
@@ -148,14 +150,9 @@ export function prepareEvent<T extends AnalyticsEvent>(
 ): T {
   event.properties ??= {};
   event.properties.site = site;
-  scrubRecord(event.properties, privateUrls);
-  scrubRecord(event.$set, privateUrls);
-  scrubRecord(event.$set_once, privateUrls);
-  for (const nested of ["$set", "$set_once"] as const) {
-    const record = event.properties[nested];
-    if (record && typeof record === "object")
-      scrubRecord(record as Record<string, unknown>, privateUrls);
-  }
+  scrubValue(event.properties, privateUrls, 0);
+  scrubValue(event.$set, privateUrls, 0);
+  scrubValue(event.$set_once, privateUrls, 0);
   return event;
 }
 
@@ -169,24 +166,31 @@ export interface AnalyticsClient {
   captureError(error: unknown, properties?: Record<string, unknown>): void;
 }
 
-let client: Promise<AnalyticsClient | null> | undefined;
+/** Settles when startAnalytics has run; calls made before then wait for it. */
+let started = false;
+let resolveClient!: (client: AnalyticsClient | null) => void;
+const client = new Promise<AnalyticsClient | null>((resolve) => {
+  resolveClient = resolve;
+});
 let identity: { id: string; properties?: Record<string, unknown> } | undefined;
 
 /**
  * Start analytics for this page. Safe to call on every page load and after
- * each client-side navigation: only the first call does anything.
+ * each client-side navigation: only the first call does anything. The other
+ * functions here may be called before it; they take effect once it has run.
  */
 export function startAnalytics(options: AnalyticsOptions): void {
-  if (client) return;
+  if (started) return;
+  started = true;
   const { key, hosts } = options;
   if (
     typeof window === "undefined" ||
     !analyticsEnabled(key, window.location.hostname, hosts)
   ) {
-    client = Promise.resolve(null);
+    resolveClient(null);
     return;
   }
-  client = import("./analytics-client")
+  import("./analytics-client")
     .then(({ createAnalyticsClient }) =>
       createAnalyticsClient({
         key,
@@ -198,16 +202,20 @@ export function startAnalytics(options: AnalyticsOptions): void {
       }),
     )
     // A blocked or failed load must not break the page it measures.
-    .catch(() => null);
+    .catch(() => null)
+    .then(resolveClient);
 }
 
-function withClient(run: (ready: AnalyticsClient) => void): void {
-  void client?.then((ready) => {
+function withClient(run: (ready: AnalyticsClient) => void): Promise<void> {
+  return client.then((ready) => {
     if (ready) run(ready);
   });
 }
 
-/** The reader's choice about cookies; "off" when analytics is not running. */
+/**
+ * The reader's choice about cookies; "off" when analytics is not running.
+ * Waits for startAnalytics.
+ */
 export async function getConsent(): Promise<Consent> {
   const ready = await client;
   return ready ? ready.consent() : "off";
@@ -215,7 +223,7 @@ export async function getConsent(): Promise<Consent> {
 
 /** Record the reader's choice. It holds on every subdomain. */
 export function setConsent(allow: boolean): void {
-  withClient((ready) => {
+  void withClient((ready) => {
     ready.setConsent(allow);
     // A member who signed in before allowing cookies is named from here on.
     if (allow && identity) ready.identify(identity.id, identity.properties);
@@ -239,15 +247,21 @@ export function identify(
   properties?: Record<string, unknown>,
 ): void {
   identity = { id, properties };
-  withClient((ready) => {
-    if (ready.consent() === "granted") ready.identify(id, properties);
+  void withClient((ready) => {
+    if (identity?.id === id && ready.consent() === "granted")
+      ready.identify(id, properties);
   });
 }
 
-/** Sign-out: later events belong to nobody. The cookie choice is kept. */
-export function resetIdentity(): void {
+/**
+ * Sign-out: later events belong to nobody. The cookie choice is kept. The
+ * identity is in a cookie shared by every Sierra site, so wait for the
+ * promise (briefly) before leaving the page, or the next page is still the
+ * member's.
+ */
+export function resetIdentity(): Promise<void> {
   identity = undefined;
-  withClient((ready) => ready.reset());
+  return withClient((ready) => ready.reset());
 }
 
 /** Record a named event. */
@@ -255,7 +269,7 @@ export function capture(
   event: string,
   properties?: Record<string, unknown>,
 ): void {
-  withClient((ready) => ready.capture(event, properties));
+  void withClient((ready) => ready.capture(event, properties));
 }
 
 /** Report an error the page caught itself. Uncaught ones are reported without this. */
@@ -263,5 +277,5 @@ export function captureError(
   error: unknown,
   properties?: Record<string, unknown>,
 ): void {
-  withClient((ready) => ready.captureError(error, properties));
+  void withClient((ready) => ready.captureError(error, properties));
 }

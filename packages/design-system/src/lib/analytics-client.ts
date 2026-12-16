@@ -14,6 +14,7 @@ import {
 } from "posthog-js/dist/extension-bundles.js";
 import {
   CONSENT_COOKIE,
+  SECRET_PARAMS,
   prepareEvent,
   type AnalyticsClient,
 } from "./analytics";
@@ -59,6 +60,10 @@ export function createAnalyticsClient(
     disable_external_dependency_loading: true,
     advanced_disable_flags: true,
     opt_out_useragent_filter: options.countAutomated,
+    // What PostHog keeps on the device (the address the visit began at) never
+    // passes before_send: have it mask the same parameters there.
+    mask_personal_data_properties: true,
+    custom_personal_data_properties: [...SECRET_PARAMS],
     before_send: (event) =>
       event ? prepareEvent(event, site, privateUrls) : event,
     __extensionClasses: {
@@ -72,7 +77,16 @@ export function createAnalyticsClient(
   const setConsent = (allow: boolean, announce = true) => {
     if (allow)
       posthog.opt_in_capturing(announce ? undefined : { captureEventName: false });
-    else posthog.opt_out_capturing();
+    else {
+      posthog.opt_out_capturing();
+      // PostHog clears its cookies and localStorage; its tab id is left behind.
+      try {
+        for (const name of Object.keys(sessionStorage))
+          if (name.startsWith("ph_")) sessionStorage.removeItem(name);
+      } catch {
+        /* Storage blocked: nothing was kept. */
+      }
+    }
   };
 
   return {
