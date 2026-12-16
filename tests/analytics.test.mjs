@@ -118,7 +118,7 @@ test("in a click's path each attribute is scrubbed on its own, and one named lik
     // A value that ended in a backslash: the quote closes it when a name follows.
     ['a:attr__data-path="C:\\"attr__data-token="S"nth-child="1"', 'a:attr__data-path="C:"attr__data-token=""nth-child="1"'],
     // A quote PostHog escaped twice over is still inside the value.
-    ['a:text="jwt%3D\\\\"S\\\\" x"nth-child="1"', 'a:text="jwt%3D\\"\\" x"nth-child="1"'],
+    ['a:text="jwt%3D\\\\"S\\\\" x"nth-child="1"', 'a:text="jwt%3D x"nth-child="1"'],
     ['a:text="\\"sid\\": \\"a\\"S\\""nth-child="1"', 'a:text="\\"sid\\": \\"\\""nth-child="1"'],
   ]) {
     assert.equal(scrubChain(chain), expected);
@@ -181,6 +181,12 @@ test("passwords in an address, signed tokens and email addresses are removed whe
   assert.equal(scrubText("eyJhbGciOiJIUzI1NiJ9.abcdefghij.klmnopqrstu.SEKRETpart4.part5 x"), "<removed> x");
   assert.equal(scrubText("token='it\\'s SEKRET' x"), "token='' x");
   assert.equal(scrubText('{"sid": "a\\"b"c", "n": 1}'), '{"sid": "", "n": 1}');
+  // JSON quoted inside JSON, its value holding a quote and a comma.
+  assert.equal(scrubText(JSON.stringify({ msg: JSON.stringify({ token: 'aaa",SEKRET', n: 1 }) })), JSON.stringify({ msg: JSON.stringify({ token: "", n: 1 }) }));
+  assert.equal(scrubText("eyJhbGciOiJub25lIn0.eyJzdWIiOiJib2IifQ. x"), "<removed> x");
+  assert.equal(scrubText("eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2R0NNIn0..Zm9vYmFyYmF6cXV4.Y2lwaGVydGV4dGNpcGhlcnRleHQ.dGFnZ3RhZ2d0YWdn"), "<removed>");
+  for (const chain of ['a:nth-child="1"text="a\\\\\\"b"', 'x="\\"sid\\":\\"sid'])
+    assert.equal(scrubChain(scrubChain(chain)), scrubChain(chain));
   assert.equal(scrubText("to o'brien@x.org and jane%2Edoe%40x.org"), "to <removed> and <removed>");
   assert.equal(scrubText('{"jane@x.org":"Jane Doe"}'), '{"<removed>":"Jane Doe"}');
   assert.equal(scrubText('see "//jane:pw@host/x"'), 'see "//host/x"');

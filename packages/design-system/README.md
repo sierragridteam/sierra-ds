@@ -351,8 +351,8 @@ import Analytics from '@sierragridteam/design-system/components/Analytics.astro'
 
   This is a filter for the shapes credentials usually take, not a guarantee.
   It does not read prose: a secret that is a path segment, has no `name=`
-  before it (`Authorization: Bearer …`, `token = …`), holds a space, is a
-  number in JSON (`"otp":123456`) or sits in a `user:password@` that is itself
+  before it (`Authorization: Bearer …`, `token = …`), holds a space, is
+  anything but a quoted string in JSON (`"otp":123456`, `"tokens":["…"]`) or sits in a `user:password@` that is itself
   percent-encoded is sent as it is. Keep credentials out of addresses, markup
   and error messages; a page that receives one in its address should drop it
   (`history.replaceState`) before it does anything else.

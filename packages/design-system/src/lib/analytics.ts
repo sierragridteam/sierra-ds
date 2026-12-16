@@ -90,15 +90,15 @@ const SECRET_SHORT_NAME = /^(?:sig|sid|pass)$/i;
 // inside a "next=" parameter). Group 1 holds the "25"s: how deep it is encoded.
 const EQUALS = /=|%((?:25){0,6})3D/gi;
 // The JSON form, in an error that quotes a response: "name":"value".
-const JSON_PAIR = /"([^"\\\n]{1,240})"\s{0,16}:\s{0,16}"/g;
-const JSON_PAIR_ESCAPED = /\\"([^"\\\n]{1,240})\\"\s{0,16}:\s{0,16}\\"/g;
+const JSON_PAIR = /"([^"\\\n]{1,240})"\s{0,64}:\s{0,64}"/g;
+const JSON_PAIR_ESCAPED = /\\"([^"\\\n]{1,240})\\"\s{0,64}:\s{0,64}\\"/g;
 // ":" is not part of a name: PostHog writes a click's path as
 // `tag.class:attr__name="value"`, and a class must not make the attribute secret.
 const NAME_TAIL = /[\p{L}\p{N}_.\-\[\]~+$]{1,240}$/u;
 const ESCAPE = /%([0-9A-F]{2})/gi;
 // Up to the last "@" before the path: a password may hold one.
 const USERINFO = /\b([a-z][a-z0-9+.\-]{0,20}:\/\/)[^/?#\s"<>]{1,512}@/gi;
-const USERINFO_RELATIVE = /(^|[\s"'=(,])(\/\/)[^/?#\s"<>:]{0,128}:[^/?#\s"<>]{0,512}@/g;
+const USERINFO_RELATIVE = /(^|[\s"'=(,\[;])(\/\/)[^/?#\s"<>:]{0,128}:[^/?#\s"<>]{0,512}@/g;
 const EMAIL =
   /(?<!%)(?<!%[0-9A-Fa-f])(?:[\p{L}\p{N}_.+\-']|%(?:25){0,4}2[BE]){1,64}(?:@|%(?:25){0,4}40)[\p{L}\p{N}][\p{L}\p{N}\-]{0,62}(?:\.[\p{L}\p{N}\-]{1,63}){0,8}\.(?!(?:png|jpe?g|gif|svg|webp|avif|ico|js|mjs|cjs|ts|css|map|json|html?|woff2?)(?![\p{L}\p{N}]))\p{L}{2,24}/giu;
 const WHOLE_ADDRESS = /^\s*(?:https?:\/\/|\/)\S*$/i;
@@ -210,7 +210,9 @@ function scrubJsonPairs(text: string, pair: RegExp, quote: string): string {
     // To the closing quote, which stays; to the end when there is none.
     let end = start;
     const closes = (at: number) => at >= text.length || text.startsWith(quote, at);
-    const step = (at: number) => at + (text[at] === "\\" && quote === '"' ? 2 : 1);
+    // An escaped character is stepped over whole: '\"' in JSON, '\\\"' in JSON quoted in a string.
+    const step = (at: number) =>
+      at + (text[at] !== "\\" ? 1 : quote === '"' ? 2 : text.startsWith('\\\\\\"', at) ? 4 : 1);
     while (!closes(end)) end = step(end);
     // A closing quote is followed by "," "}" "]" or the end. Anything else and the quote was inside the value.
     while (end < text.length && !/^(?:\\?["'])?\s*(?:[,}\]]|$)/.test(text.slice(end + quote.length, end + quote.length + 24))) {
@@ -248,7 +250,8 @@ function scrubTokens(text: string): string {
     const first = run(at);
     const second = text[first] === "." ? run(first + 1) : -1;
     const third = second !== -1 && text[second] === "." ? run(second + 1) : -1;
-    if (third !== -1 && first - at >= 8 && second - first > 2 && third - second > 8) {
+    // A part may be empty (no signature, no encrypted key); a header and two dots make a token.
+    if (third !== -1 && first - at >= 8 && third - first > 10) {
       // An encrypted token has two parts more.
       let last = third;
       while (text[last] === "." && run(last + 1) > last + 1) last = run(last + 1);
@@ -321,20 +324,19 @@ export function scrubChain(chain: string, privateUrls = false): string {
       CHAIN_NAME_AHEAD.lastIndex = end + 1;
       if (end + 1 >= chain.length || CHAIN_NAME_AHEAD.test(chain)) break;
     }
-    const closed = end !== -1;
-    if (!closed) end = chain.length;
+    // A value that is never closed runs to the end, and is closed.
+    if (end === -1) end = chain.length;
     // Before the "=": a name alone, or at the start of an element its tag and classes, ":" and the name.
     const before = chain.slice(at, equals);
     const element = at === 0 || before.startsWith(";") ? before.indexOf(":attr__") : -1;
     let value = "";
     if (!isSecretAttribute(element === -1 ? before : before.slice(element + 1))) {
       const raw = chain.slice(equals + 2, Math.min(end, chain.length));
-      value = scrubText(raw.replace(/\\"/g, '"'), privateUrls)
-        .replace(/\\+$/, "")
-        .replace(/"|\\"/g, '\\"');
+      // Read as it is written, escaped quotes and all: nothing is lost by decoding it and writing it again.
+      value = scrubText(raw, privateUrls).replace(/\\+$/, "");
     }
     // A tag, classes and a name hold no white space or quote: anything that does was misread, and is text.
-    out += (/[\s"]/.test(before) ? scrubText(before, privateUrls) : before) + '="' + value + (closed ? '"' : "");
+    out += (/[\s"]/.test(before) ? scrubText(before, privateUrls) : before) + '="' + value + '"';
     at = Math.min(end + 1, chain.length);
   }
   // No attribute at all: not a path PostHog wrote, so it is read as plain text.
