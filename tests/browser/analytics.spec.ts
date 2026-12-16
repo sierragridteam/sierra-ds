@@ -59,8 +59,7 @@ test("before a choice the visit is counted and nothing is kept on the device", a
   await expect.poll(() => named(events, "$pageview").length).toBe(1);
   const [view] = named(events, "$pageview");
   expect(view.properties.site).toBe("demo");
-  // PostHog masks the page's own address before our scrub sees it.
-  expect(view.properties.$current_url).toBe(`${ORIGIN}/compat/analytics/?token_hash=<masked>&view=list`);
+  expect(view.properties.$current_url).toBe(`${ORIGIN}/compat/analytics/?token_hash=&view=list`);
   expect(view.properties.$cookieless_mode).toBe(true);
   await flush(page, events);
   const state = await stored(page);
@@ -81,7 +80,7 @@ test("a credential in a link, a navigation or an error message is never sent or 
   await expect(page.getByRole("heading", { name: "Next" })).toBeVisible();
   // The navigation was the router's: the page was not reloaded, and it is counted.
   await expect.poll(() => named(events, "$pageview").at(-1)?.properties.$current_url).toBe(
-    `${ORIGIN}/compat/analytics-next/?token_hash=<masked>&view=list`,
+    `${ORIGIN}/compat/analytics-next/?token_hash=&view=list`,
   );
   await expect
     .poll(() => named(events, "$exception").some((event) => JSON.stringify(event).includes("fetch failed for")), { timeout: 15_000 })

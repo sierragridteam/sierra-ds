@@ -340,12 +340,15 @@ import Analytics from '@sierragridteam/design-system/components/Analytics.astro'
   address, a link or form target in a click, a nested `next=` address, a
   cookie header or an error message, and likewise `"name":"value"` in quoted
   JSON. A `user:password@` part, a signed token (JWT) and an email address go
-  wherever they appear. `privateUrls` also removes the whole query and
-  fragment of an address, and turns click recording off unless `autocapture`
-  says otherwise. It does not read prose: a secret that is a path segment, or
-  has no name before it, is sent as it is. A page that receives a credential
-  in its address should drop it (`history.replaceState`) before it does
-  anything else.
+  wherever they appear, leaving `<removed>`. A value ends at `&`, white space
+  or a double quote: exact for an address, where anything else is encoded, and
+  a best effort in prose. `privateUrls` also removes the whole query and
+  fragment of an address (the text when it is one, and absolute addresses
+  inside other text), and turns click recording off unless `autocapture` says
+  otherwise. It does not read prose: a secret that is a path segment, or has
+  no `name=` before it, is sent as it is. A page that receives a credential in
+  its address should drop it (`history.replaceState`) before it does anything
+  else.
 - Clicks inside the question itself are not recorded; the answer is
   (PostHog's `$opt_in`).
 - The PostHog library is bundled in its own chunk and loaded on demand. No
@@ -356,8 +359,8 @@ import Analytics from '@sierragridteam/design-system/components/Analytics.astro'
 
 `lib/analytics` has the rest. `identify(id, properties)` after sign-in names
 the person once cookies are allowed; without them the visit stays anonymous.
-The id must be opaque (the account's uuid), never an email address: it is the
-one thing kept and sent exactly as given.
+The id must be opaque (the account's uuid), never an email address: PostHog's
+ids are the one thing kept and sent exactly as given.
 `resetIdentity()` at sign-out returns a promise: wait for it before leaving
 the page, because the identity is in a cookie every Sierra site shares (a
 member who allowed cookies is the same person on each of them). It settles

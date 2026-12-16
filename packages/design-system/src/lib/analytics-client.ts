@@ -14,6 +14,7 @@ import {
 } from "posthog-js/dist/extension-bundles.js";
 import {
   CONSENT_COOKIE,
+  ID_PROPERTIES,
   SECRET_PARAMS,
   prepareEvent,
   scrubDeep,
@@ -44,7 +45,7 @@ export function createAnalyticsClient(
         const changed: Record<string, unknown> = {};
         for (const [name, value] of Object.entries(store.props)) {
           // The ids are opaque by contract (identify) and must stay as they are.
-          if (name === "distinct_id" || name === "$user_id" || name === "$device_id") continue;
+          if (ID_PROPERTIES.includes(name)) continue;
           const before = JSON.stringify(value);
           if (before === undefined) continue;
           const after = scrubDeep(JSON.parse(before) as unknown, privateUrls);

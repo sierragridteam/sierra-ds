@@ -46,9 +46,16 @@ test("a secret value ends at its own separator, not at an encoded one inside it"
   assert.equal(scrubText("/x?password=O'SEKRET&x=1"), "/x?password=&x=1");
   assert.equal(scrubText("/login?email=SECmail%2Bx%26y@x.org"), "/login?email=");
   assert.equal(scrubText("/x?token=abc)SECRET&z=1"), "/x?token=&z=1");
-  assert.equal(scrubText('<a href="/x?token=abc">'), '<a href="/x?token=">');
-  assert.equal(scrubText('/x?token="SEKRET"&v=1'), '/x?token=""&v=1');
+  assert.equal(scrubText("/x?password=ab#cd<e>f;g'h&ok=1"), "/x?password=&ok=1");
+  assert.equal(scrubText("/x?token=abc#section"), "/x?token=");
+  // An address inside an attribute: the value ends at the attribute's quote, and says so.
+  assert.equal(scrubText('<a href="/x?token=abc">'), '<a href="/x?token=<removed>">');
+  assert.equal(scrubText('a:attr__href="/p?token=a\\"b&keep=1"nth-child="1"'), 'a:attr__href="/p?token=&keep=1"nth-child="1"');
+  assert.equal(scrubText('a:attr__href="/x?token="nth-child="1"'), 'a:attr__href="/x?token="nth-child="1"');
+  // A quoted value, outside a query, goes with its quotes kept.
   assert.equal(scrubText('a:attr__data-key="SEKRET"nth-child="1"'), 'a:attr__data-key=""nth-child="1"');
+  assert.equal(scrubText("token='my secret' x"), "token='' x");
+  assert.equal(scrubText('password=\\"hunter2\\" x'), 'password=\\"\\" x');
   assert.equal(scrubText("failed for /x?token=abc (503)"), "failed for /x?token= (503)");
 });
 
@@ -75,6 +82,17 @@ test("credentials are found in relative addresses, hash routes, nested addresses
   );
 });
 
+test("a click's path keeps its attributes when a tag or class reads like a secret", () => {
+  for (const chain of [
+    'div.auth__card:attr__class="auth__card"nth-child="1"nth-of-type="1"',
+    'ul.roads-key:attr__aria-label="Road legend"attr__class="roads-key"nth-child="2"',
+    'code:nth-child="1"nth-of-type="1"',
+    'input.input--code:attr__class="input input--code"attr__type="text"nth-child="1"',
+    'button.btn.btn--ghost:attr__data-analytics-consent=""attr__type="button"text="Cookies"',
+  ])
+    assert.equal(scrubText(chain), chain);
+});
+
 test("a name is read through any encoding, and needs no separator before it", () => {
   for (const [given, expected] of [
     ["/x?my%2Dtoken=S&ok=1", "/x?my%2Dtoken=&ok=1"],
@@ -82,12 +100,14 @@ test("a name is read through any encoding, and needs no separator before it", ()
     ["/x?sb:token=S&my~token=S&access+token=S&$token=S&ok=1", "/x?sb:token=&my~token=&access+token=&$token=&ok=1"],
     ["?next=%2Fcb%3Fuser%255Btoken%255D%3DSEKRET%26ok%3D1", "?next=%2Fcb%3Fuser%255Btoken%255D%3D%26ok%3D1"],
     [`/x?${"a".repeat(120)}_token=S&ok=1`, `/x?${"a".repeat(120)}_token=&ok=1`],
+    [`/x?token_${"a".repeat(120)}=S&ok=1`, `/x?token_${"a".repeat(120)}=&ok=1`],
     ["/x?redirect=token=SEKRET&ok=1", "/x?redirect=token=&ok=1"],
     ["/x?x=1,token=SEKRET&ok=1", "/x?x=1,token=&ok=1"],
     ["/x?a=1%25252525253Ftoken%25252525253DSEKRET", "/x?a=1%25252525253Ftoken%25252525253D"],
     ["Request failed: token=SEKRET for user", "Request failed: token= for user"],
     ["Error:token=SEKRET", "Error:token="],
     ["failed (token=SEKRET) again", "failed (token= again"],
+    ['said token=SEKRET" then', 'said token=<removed>" then'],
     ["params: a=1, password=SEKRET", "params: a=1, password="],
     ["Cookie: a=1; session=SEKRET; sb-access-token=SEKRET2", "Cookie: a=1; session= sb-access-token="],
     ['upstream said {"access_token":"SEKRET","expires_in":3600, "user" : {"password" : "a\\"b"}}', 'upstream said {"access_token":"","expires_in":3600, "user" : {"password" : ""}}'],
@@ -97,22 +117,25 @@ test("a name is read through any encoding, and needs no separator before it", ()
 
 test("passwords in an address, signed tokens and email addresses are removed wherever they are", () => {
   assert.equal(scrubText("https://user:secret@m.example/x"), "https://m.example/x");
-  assert.equal(scrubText(`/cb#${JWT}`), "/cb#<token>");
-  assert.equal(scrubText(`upstream said ${JWT}.`), "upstream said <token>.");
-  assert.equal(scrubText(`?next=%2Fcb%3Fdata%3D${JWT}%26ok%3D1`), "?next=%2Fcb%3Fdata%3D<token>%26ok%3D1");
-  assert.equal(scrubText(`Bearer%20sb_${JWT}`), "Bearer%20sb_<token>");
+  assert.equal(scrubText(`/cb#${JWT}`), "/cb#<removed>");
+  assert.equal(scrubText(`upstream said ${JWT}.`), "upstream said <removed>.");
+  assert.equal(scrubText(`?next=%2Fcb%3Fdata%3D${JWT}%26ok%3D1`), "?next=%2Fcb%3Fdata%3D<removed>%26ok%3D1");
+  assert.equal(scrubText(`Bearer%20sb_${JWT}`), "Bearer%20sb_<removed>");
   const long = `eyJ${"a".repeat(20_000)}.${"b".repeat(20_000)}.${"c".repeat(5_000)}`;
-  assert.equal(scrubText(`x ${long} y`), "x <token> y");
+  assert.equal(scrubText(`x ${long} y`), "x <removed> y");
   assert.equal(scrubText("eyJhbGci.eyJ is not a token.eyJzdWIi"), "eyJhbGci.eyJ is not a token.eyJzdWIi");
   assert.equal(scrubText("postgres://jane:p!SEKRET@db.internal/app"), "postgres://db.internal/app");
+  assert.equal(scrubText("https://jane:p@ss@db/app"), "https://db/app");
+  assert.equal(scrubText("to o'brien@x.org and jane%2Edoe%40x.org"), "to <removed> and <removed>");
+  assert.equal(scrubText('{"jane@x.org":"Jane Doe"}'), '{"<removed>":"Jane Doe"}');
   assert.equal(scrubText('see "//jane:pw@host/x"'), 'see "//host/x"');
-  assert.equal(scrubText("?next=%2Fcb%3Fwho%3Djane%2540example.org"), "?next=%2Fcb%3Fwho%3D<email>");
-  assert.equal(scrubText("to jane%2Bnews%40example.org now"), "to <email> now");
-  assert.equal(scrubText("to josé@exämple.org now"), "to <email> now");
-  assert.equal(scrubText("?login_hint=jane.doe+x@mail.example.org&ok=1"), "?login_hint=<email>&ok=1");
-  assert.equal(scrubText("?q=jane%40x.org&ok=1"), "?q=<email>&ok=1");
-  assert.equal(scrubText("/members/jane@x.org/edit"), "/members/<email>/edit");
-  assert.equal(scrubText("Write to info@sierragridteam.org today"), "Write to <email> today");
+  assert.equal(scrubText("?next=%2Fcb%3Fwho%3Djane%2540example.org"), "?next=%2Fcb%3Fwho%3D<removed>");
+  assert.equal(scrubText("to jane%2Bnews%40example.org now"), "to <removed> now");
+  assert.equal(scrubText("to josé@exämple.org now"), "to <removed> now");
+  assert.equal(scrubText("?login_hint=jane.doe+x@mail.example.org&ok=1"), "?login_hint=<removed>&ok=1");
+  assert.equal(scrubText("?q=jane%40x.org&ok=1"), "?q=<removed>&ok=1");
+  assert.equal(scrubText("/members/jane@x.org/edit"), "/members/<removed>/edit");
+  assert.equal(scrubText("Write to info@sierragridteam.org today"), "Write to <removed> today");
 });
 
 test("text with nothing secret is returned exactly as given", () => {
@@ -147,7 +170,24 @@ test("private addresses lose their whole query and fragment, absolute or relativ
   assert.equal(scrubText("https://members.sierragridteam.org/members", true), "https://members.sierragridteam.org/members");
   // An absolute address inside other text loses them too; a relative one there only its secrets.
   assert.equal(scrubText("failed for https://m.example/a?q=1&code=2 (503)", true), "failed for https://m.example/a (503)");
-  assert.equal(scrubText('a:attr__href="/members?q=jane&code=2"', true), 'a:attr__href="/members?q=jane&code="');
+  assert.equal(scrubText('a:attr__href="/members?q=jane&code=2"', true), 'a:attr__href="/members?q=jane&code=<removed>"');
+});
+
+test("scrubbing what is already scrubbed changes nothing", () => {
+  for (const value of [
+    "https://m.example/cb?token_hash=abc&type=email#access_token=x",
+    '<a href="/x?token=abc">',
+    'a:attr__href="/x?token=abc"nth-child="1"',
+    'said token=SEKRET" then',
+    'Cookie: session={"id":"abc","u":7}',
+    '{"jane@x.org":"Jane Doe","password":"x"}',
+    "https://jane:p@ss@db/app?next=%2Fcb%3Fcode%3Dabc",
+    `Bearer ${JWT} for jane@x.org`,
+  ]) {
+    const once = scrubText(value);
+    assert.equal(scrubText(once), once, value);
+    assert.equal(scrubText(scrubText(value, true), true), scrubText(value, true), value);
+  }
 });
 
 test("long text is scrubbed in time proportional to its length", () => {
@@ -202,6 +242,9 @@ test("an event is named for its site and every text in it is scrubbed, however d
     "members",
   );
   assert.equal(event.properties.site, "members");
+  // PostHog's own ids pass as they are, whatever they look like.
+  const ids = { distinct_id: "auth0|key=abc123", $device_id: "jane@x.org", $session_id: "s", token: "phc_key=1" };
+  assert.deepEqual(prepareEvent({ properties: { ...ids, other: "jane@x.org" } }, "grid").properties, { ...ids, other: "<removed>", site: "grid" });
   assert.equal(event.properties.$current_url, "https://m.example/cb?token_hash=");
   assert.equal(event.properties.$referrer, "https://m.example/login?email=");
   assert.equal(event.properties.count, 3);

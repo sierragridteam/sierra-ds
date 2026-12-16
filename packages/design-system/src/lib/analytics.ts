@@ -90,13 +90,16 @@ const SECRET_SHORT_NAME = /^(?:sig|sid|pass)$/i;
 // inside a "next=" parameter). Group 1 holds the "25"s: how deep it is encoded.
 const EQUALS = /=|%((?:25){0,6})3D/gi;
 // The JSON form, in an error that quotes a response: "name":"value".
-const JSON_PAIR = /"([^"\\\n]{1,80})"\s{0,4}:\s{0,4}"/g;
-const NAME_TAIL = /[\p{L}\p{N}_.\-\[\]:~+$]{1,80}$/u;
+const JSON_PAIR = /"([^"\\\n]{1,240})"\s{0,4}:\s{0,4}"/g;
+// ":" is not part of a name: PostHog writes a click's path as
+// `tag.class:attr__name="value"`, and a class must not make the attribute secret.
+const NAME_TAIL = /[\p{L}\p{N}_.\-\[\]~+$]{1,240}$/u;
 const ESCAPE = /%([0-9A-F]{2})/gi;
-const USERINFO = /\b([a-z][a-z0-9+.\-]{0,20}:\/\/)[^/?#@\s"'<>]{1,512}@/gi;
-const USERINFO_RELATIVE = /(^|[\s"'=(,])(\/\/)[^/?#@\s"'<>]{1,512}@/g;
+// Up to the last "@" before the path: a password may hold one.
+const USERINFO = /\b([a-z][a-z0-9+.\-]{0,20}:\/\/)[^/?#\s"'<>]{1,512}@/gi;
+const USERINFO_RELATIVE = /(^|[\s"'=(,])(\/\/)[^/?#\s"'<>]{0,512}:[^/?#\s"'<>]{0,512}@/g;
 const EMAIL =
-  /(?<!%)(?<!%[0-9A-Fa-f])(?:[\p{L}\p{N}_.+\-]|%(?:25){0,4}2B){1,64}(?:@|%(?:25){0,4}40)\p{L}[\p{L}\p{N}\-]{0,62}(?:\.[\p{L}\p{N}\-]{1,63}){0,8}\.\p{L}{2,24}/giu;
+  /(?<!%)(?<!%[0-9A-Fa-f])(?:[\p{L}\p{N}_.+\-']|%(?:25){0,4}2[BE]){1,64}(?:@|%(?:25){0,4}40)\p{L}[\p{L}\p{N}\-]{0,62}(?:\.[\p{L}\p{N}\-]{1,63}){0,8}\.\p{L}{2,24}/giu;
 const WHOLE_ADDRESS = /^\s*(?:https?:\/\/|\/)\S*$/i;
 const ADDRESS_IN_TEXT = /((?:https?|wss?):\/\/[^\s"'<>?#]{1,2048})[?#][^\s"'<>]*/gi;
 
@@ -108,6 +111,9 @@ export function analyticsEnabled(
 ): key is string {
   return Boolean(key?.trim()) && hosts.includes(hostname.toLowerCase());
 }
+
+/** What stands where a token or an email address was. It must not read as a secret's name. */
+const REMOVED = "<removed>";
 
 function isSecretName(name: string): boolean {
   const plain = name.replace(/[\[\]]/g, "");
@@ -125,19 +131,25 @@ function decodeLoosely(text: string): string {
 }
 
 /**
- * Where the value starting at `from` ends: at a separator of its own address
- * or of one that encloses it (encoded no more than its "=" was), or where
- * the address itself must end. "'" and ";" do not end it: a password may
- * hold them, and removing too much costs nothing.
+ * Where the value starting at `from` ends. A quoted value ends at its closing
+ * quote. Any other ends at "&", at white space, at an unescaped '"' (the end
+ * of the attribute or JSON text it sits in), or at an encoded "&" or "#" of an
+ * address that encloses it. Nothing else ends it: a password may hold "#",
+ * ";" or "'", and removing too much costs nothing.
  */
-function valueEnd(text: string, from: number, encoded: number): number {
-  if (text[from] === '"') {
-    const close = text.indexOf('"', from + 1);
-    return close === -1 ? text.length : close + 1;
+function valueEnd(text: string, from: number, encoded: number, mayBeQuoted: boolean): number {
+  const quote = text.startsWith('\\"', from) ? '\\"' : text[from] === '"' || text[from] === "'" ? text[from] : "";
+  if (quote && mayBeQuoted) {
+    const close = text.indexOf(quote, from + quote.length);
+    return close === -1 ? text.length : close + quote.length;
   }
   for (let i = from; i < text.length; i++) {
     const char = text[i];
-    if (char === "&" || char === "#" || char === '"' || char === "<" || char === ">") return i;
+    if (char === "\\") {
+      i++;
+      continue;
+    }
+    if (char === "&" || char === '"') return i;
     if (char === " " || char === "\n" || char === "\t" || char === "\r") return i;
     if (char !== "%" || encoded < 0) continue;
     let j = i + 1;
@@ -164,12 +176,22 @@ function scrubParams(text: string): string {
     // It cannot reach back past the "=" before this one.
     const before = text.slice(Math.max(after, equals.index - 240), equals.index);
     after = equals.index + equals[0].length;
-    const name = NAME_TAIL.exec(decodeLoosely(before))?.[0];
+    const decoded = decodeLoosely(before);
+    const name = NAME_TAIL.exec(decoded)?.[0];
     if (!name || !isSecretName(name)) continue;
     const start = equals.index + equals[0].length;
     const encoded = equals[1] === undefined ? -1 : equals[1].length / 2;
-    const end = valueEnd(text, start, encoded);
-    out += text.slice(copied, start) + (text[start] === '"' ? '""' : "");
+    // In a query ("?name=", "&name=") a quote cannot open the value: it closes
+    // the attribute the address sits in (`href="/x?token="`).
+    const inQuery = /[?&#;]$/.test(decoded.slice(0, decoded.length - name.length));
+    const end = valueEnd(text, start, encoded, !inQuery);
+    // A quoted value leaves its quotes, so what it sat in still parses.
+    const first = text[start];
+    const quotes = inQuery ? "" : text.startsWith('\\"', start) ? '\\"\\"' : first === '"' || first === "'" ? first + first : "";
+    // An unquoted value that ran up to a quote leaves a mark, or a second
+    // reading would take what follows for a quoted value.
+    const mark = !quotes && end > start && text[end] === '"' ? REMOVED : "";
+    out += text.slice(copied, start) + quotes + mark;
     copied = end;
     after = end;
     EQUALS.lastIndex = end;
@@ -213,7 +235,7 @@ function scrubTokens(text: string): string {
     const second = text[first] === "." ? run(first + 1) : -1;
     const third = second !== -1 && text[second] === "." ? run(second + 1) : -1;
     if (third !== -1 && first - at >= 8 && second - first > 8 && third - second > 8) {
-      out += text.slice(copied, at) + "<token>";
+      out += text.slice(copied, at) + REMOVED;
       copied = third;
       at = text.indexOf("eyJ", third);
     } else at = text.indexOf("eyJ", second === -1 ? first : first + 1);
@@ -228,7 +250,9 @@ function scrubTokens(text: string): string {
  * cookie header, an error message), the value goes and the name stays
  * ("?code=&next=/"); so does a secret "name":"value" in quoted JSON.
  * "user:password@", signed tokens (JWTs) and email addresses go wherever
- * they are. `privateUrls` also drops the whole query and fragment of an
+ * they are. A value ends at "&", white space or a double quote, which is
+ * exact for an address (anything else in it is encoded) and a best effort
+ * in prose. `privateUrls` also drops the whole query and fragment of an
  * address: of the text when it is one, absolute or starting with "/", and of
  * any absolute address inside it.
  *
@@ -245,7 +269,7 @@ export function scrubText(value: string, privateUrls = false): string {
   value = scrubJson(scrubParams(value));
   if (value.includes("//")) value = value.replace(USERINFO, "$1").replace(USERINFO_RELATIVE, "$1$2");
   value = scrubTokens(value);
-  if (value.includes("@") || /%(?:25)*40/.test(value)) value = value.replace(EMAIL, "<email>");
+  if (value.includes("@") || /%(?:25)*40/.test(value)) value = value.replace(EMAIL, REMOVED);
   return value;
 }
 
@@ -259,6 +283,17 @@ export function scrubDeep<T>(value: T, privateUrls = false, seen = new WeakSet<o
     record[name] = scrubDeep(record[name], privateUrls, seen);
   return value;
 }
+
+/** Properties that identify the browser, the person or the project, never scrubbed. */
+export const ID_PROPERTIES: readonly string[] = [
+  "distinct_id",
+  "$user_id",
+  "$device_id",
+  "$anon_distinct_id",
+  "$session_id",
+  "$window_id",
+  "token",
+];
 
 export interface AnalyticsEvent {
   properties?: Record<string, unknown>;
@@ -279,8 +314,14 @@ export function prepareEvent<T extends AnalyticsEvent>(
 ): T {
   event.properties ??= {};
   event.properties.site = site;
+  // PostHog's own ids pass as they are: an account id is opaque by contract
+  // (identify), and scrubbing one would merge everybody it matched.
+  const ids = ID_PROPERTIES.map((name) => event.properties?.[name]);
   const seen = new WeakSet<object>();
   scrubDeep(event.properties, privateUrls, seen);
+  ID_PROPERTIES.forEach((name, i) => {
+    if (ids[i] !== undefined) event.properties![name] = ids[i];
+  });
   scrubDeep(event.$set, privateUrls, seen);
   scrubDeep(event.$set_once, privateUrls, seen);
   return event;
