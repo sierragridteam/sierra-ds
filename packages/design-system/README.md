@@ -340,9 +340,11 @@ import Analytics from '@sierragridteam/design-system/components/Analytics.astro'
   address, a link or form target in a click, a nested `next=` address, a
   cookie header or an error message, and likewise `"name":"value"` in quoted
   JSON. A `user:password@` part, a signed token (JWT) and an email address go
-  wherever they appear, leaving `<removed>`. A value ends at `&`, white space
-  or a double quote: exact for an address, where anything else is encoded, and
-  a best effort in prose. `privateUrls` also removes the whole query and
+  wherever they appear, leaving `<removed>`. A value that is not quoted ends at
+  `&` or white space: exact for an address, and too much rather than too
+  little anywhere else (the rest of a line of JSON or markup goes with it). A
+  click's path is read attribute by attribute, and an attribute named like a
+  secret (`data-token`) is sent empty. `privateUrls` also removes the whole query and
   fragment of an address (the text when it is one, and absolute addresses
   inside other text), and turns click recording off unless `autocapture` says
   otherwise. It does not read prose: a secret that is a path segment, or has

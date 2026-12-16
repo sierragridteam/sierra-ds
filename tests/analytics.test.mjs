@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SECRET_PARAMS, analyticsEnabled, prepareEvent, scrubText } from "../packages/design-system/src/lib/analytics.ts";
+import { SECRET_PARAMS, analyticsEnabled, prepareEvent, scrubChain, scrubText } from "../packages/design-system/src/lib/analytics.ts";
 
 test("analytics runs only with a key and on a listed host", () => {
   const hosts = ["grid.sierragridteam.org"];
@@ -49,11 +49,15 @@ test("a secret value ends at its own separator, not at an encoded one inside it"
   assert.equal(scrubText("/x?password=ab#cd<e>f;g'h&ok=1"), "/x?password=&ok=1");
   assert.equal(scrubText("/x?token=abc#section"), "/x?token=");
   // An address inside an attribute: the value ends at the attribute's quote, and says so.
-  assert.equal(scrubText('<a href="/x?token=abc">'), '<a href="/x?token=<removed>">');
-  assert.equal(scrubText('a:attr__href="/p?token=a\\"b&keep=1"nth-child="1"'), 'a:attr__href="/p?token=&keep=1"nth-child="1"');
-  assert.equal(scrubText('a:attr__href="/x?token="nth-child="1"'), 'a:attr__href="/x?token="nth-child="1"');
+  // Outside an address nothing but "&" and white space ends it: too much goes, never too little.
+  assert.equal(scrubText('<a href="/x?token=abc">here</a> and'), '<a href="/x?token= and');
+  assert.equal(scrubText('Cookie: session={"id":"abc","u":7} sent'), "Cookie: session= sent");
+  assert.equal(scrubText('password=p"ss w0rd'), "password= w0rd");
   // A quoted value, outside a query, goes with its quotes kept.
-  assert.equal(scrubText('a:attr__data-key="SEKRET"nth-child="1"'), 'a:attr__data-key=""nth-child="1"');
+  assert.equal(scrubText('/cb?token="SEKRET"&v=1'), '/cb?token=""&v=1');
+  assert.equal(scrubText('GET /x?a=1&code="1234" failed'), 'GET /x?a=1&code="" failed');
+  assert.equal(scrubText('token="SEKRET"tail next'), 'token="" next');
+  assert.equal(scrubText('token="SEKRET'), 'token=""');
   assert.equal(scrubText("token='my secret' x"), "token='' x");
   assert.equal(scrubText('password=\\"hunter2\\" x'), 'password=\\"\\" x');
   assert.equal(scrubText("failed for /x?token=abc (503)"), "failed for /x?token= (503)");
@@ -77,7 +81,7 @@ test("credentials are found in relative addresses, hash routes, nested addresses
     "https://m.example/a?redirect_to=https%253A%252F%252Fx%252Fcb%253Fcode%253D%2526a%253D1&b=2",
   );
   assert.equal(
-    scrubText('a:attr__href="/auth/confirm?token_hash=secret&v=1"nth-child="1"'),
+    scrubChain('a:attr__href="/auth/confirm?token_hash=secret&v=1"nth-child="1"'),
     'a:attr__href="/auth/confirm?token_hash=&v=1"nth-child="1"',
   );
 });
@@ -89,8 +93,31 @@ test("a click's path keeps its attributes when a tag or class reads like a secre
     'code:nth-child="1"nth-of-type="1"',
     'input.input--code:attr__class="input input--code"attr__type="text"nth-child="1"',
     'button.btn.btn--ghost:attr__data-analytics-consent=""attr__type="button"text="Cookies"',
-  ])
-    assert.equal(scrubText(chain), chain);
+    'a:attr__title="Enter code="nth-child="1"nth-of-type="2"',
+    'a:attr__href="/reset/token="text="/r/token="',
+    `a:attr__title="it's"nth-child="1";div.x:attr__id="o'clock"nth-child="3"`,
+  ]) {
+    assert.equal(scrubChain(chain), chain);
+    assert.equal(prepareEvent({ properties: { $elements_chain: chain } }, "grid").properties.$elements_chain, chain);
+  }
+});
+
+test("in a click's path each attribute is scrubbed on its own, and one named like a secret is emptied", () => {
+  for (const [chain, expected] of [
+    ['a:attr__href="/p?token=a\\"b&keep=1"nth-child="1"', 'a:attr__href="/p?token=&keep=1"nth-child="1"'],
+    ['a:attr__href="/x?token=abc"nth-child="1";div:text="x"', 'a:attr__href="/x?token="nth-child="1";div:text="x"'],
+    ['a:attr__data-token="ab\\"cd"nth-child="1"', 'a:attr__data-token=""nth-child="1"'],
+    ['a:attr__data-key="SEKRET"nth-child="1"', 'a:attr__data-key=""nth-child="1"'],
+    [`a:attr__title="code='tis"nth-child="1";div.x:attr__id="it's"`, `a:attr__title="code=''"nth-child="1";div.x:attr__id="it's"`],
+    ['a:attr__data-json="{\\"token\\":\\"S\\",\\"n\\":1}"nth-child="1"', 'a:attr__data-json="{\\"token\\":\\"\\",\\"n\\":1}"nth-child="1"'],
+    ['a:text="mail jane@x.org"href="https://u:p@h/x"', 'a:text="mail <removed>"href="https://h/x"'],
+  ]) {
+    assert.equal(scrubChain(chain), expected);
+    assert.equal(scrubChain(expected), expected);
+  }
+  assert.equal(scrubChain('a:attr__href="/members?q=jane&code=2"nth-child="1"', true), 'a:attr__href="/members"nth-child="1"');
+  const event = prepareEvent({ properties: { $elements: [{ tag_name: "input", "attr__data-token": "abc", attr__class: "input--code" }] } }, "grid");
+  assert.deepEqual(event.properties.$elements, [{ tag_name: "input", "attr__data-token": "", attr__class: "input--code" }]);
 });
 
 test("a name is read through any encoding, and needs no separator before it", () => {
@@ -107,7 +134,10 @@ test("a name is read through any encoding, and needs no separator before it", ()
     ["Request failed: token=SEKRET for user", "Request failed: token= for user"],
     ["Error:token=SEKRET", "Error:token="],
     ["failed (token=SEKRET) again", "failed (token= again"],
-    ['said token=SEKRET" then', 'said token=<removed>" then'],
+    ['said token=SEKRET" then', "said token= then"],
+    ["user[sid]=S&x-sig=T&passage=ok", "user[sid]=&x-sig=&passage=ok"],
+    ['{\\"token\\":\\"S\\",\\"ok\\":\\"1\\"}', '{\\"token\\":\\"\\",\\"ok\\":\\"1\\"}'],
+    ['{"token"     :"S","ok":1}', '{"token"     :"","ok":1}'],
     ["params: a=1, password=SEKRET", "params: a=1, password="],
     ["Cookie: a=1; session=SEKRET; sb-access-token=SEKRET2", "Cookie: a=1; session= sb-access-token="],
     ['upstream said {"access_token":"SEKRET","expires_in":3600, "user" : {"password" : "a\\"b"}}', 'upstream said {"access_token":"","expires_in":3600, "user" : {"password" : ""}}'],
@@ -170,15 +200,19 @@ test("private addresses lose their whole query and fragment, absolute or relativ
   assert.equal(scrubText("https://members.sierragridteam.org/members", true), "https://members.sierragridteam.org/members");
   // An absolute address inside other text loses them too; a relative one there only its secrets.
   assert.equal(scrubText("failed for https://m.example/a?q=1&code=2 (503)", true), "failed for https://m.example/a (503)");
-  assert.equal(scrubText('a:attr__href="/members?q=jane&code=2"', true), 'a:attr__href="/members?q=jane&code=<removed>"');
+  assert.equal(scrubText('see wss://x.y/#my%2Dtoken="S" now', true), "see wss://x.y/ now");
+  // What was removed may have been all that kept the text from being an address.
+  assert.equal(scrubText("/x?token=a\u00a0b#f", true), "/x");
 });
 
 test("scrubbing what is already scrubbed changes nothing", () => {
   for (const value of [
     "https://m.example/cb?token_hash=abc&type=email#access_token=x",
     '<a href="/x?token=abc">',
-    'a:attr__href="/x?token=abc"nth-child="1"',
     'said token=SEKRET" then',
+    '/cb?token="S"x&y=1',
+    '{\\"token\\":\\"S\\"}',
+    '/x#{"token":"a b"}',
     'Cookie: session={"id":"abc","u":7}',
     '{"jane@x.org":"Jane Doe","password":"x"}',
     "https://jane:p@ss@db/app?next=%2Fcb%3Fcode%3Dabc",
