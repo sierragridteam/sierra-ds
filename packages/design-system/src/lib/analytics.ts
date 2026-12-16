@@ -23,7 +23,7 @@ export interface AnalyticsOptions {
   site: string;
   /** Hostnames it runs on. Any other host (localhost, a preview) sends nothing. */
   hosts: readonly string[];
-  /** Record clicks and form submissions. Default true; turn off where pages hold private data. */
+  /** Record clicks and form submissions. Default true, and false with `privateUrls`. */
   autocapture?: boolean;
   /** Remove the whole query string and fragment from recorded addresses, not only the known secrets. */
   privateUrls?: boolean;
@@ -86,16 +86,20 @@ const SECRET_NAME =
   /token|secret|passw|pwd|signature|otp|key|code|session|jwt|auth|hash|ticket|credential|email/i;
 const SECRET_SHORT_NAME = /^(?:sig|sid|pass)$/i;
 
-// "name=" after a separator, written plainly or percent-encoded any number
-// of times (an address inside a "next=" parameter), or at the very start of
-// the text. Group 2 is how many times the separator is encoded.
-const PARAM_HEAD =
-  /(^|[?&#;]|%((?:25){0,4})(?:3F|26|23|3B))((?:[\w.\-\[\]]|%5B|%5D){1,80})(=|%(?:25){0,4}3D)/gi;
-const USERINFO = /\b((?:https?|wss?|ftp):\/\/)[^/?#@\s"'<>]{1,256}@/gi;
-// Three base64url parts: a signed token (a Supabase session is one).
-const JWT = /\beyJ[\w\-]{8,4096}\.[\w\-]{8,4096}\.[\w\-]{8,1024}/g;
-const EMAIL = /[\w.+\-]{1,64}(?:@|%40)[a-z0-9\-]{1,63}(?:\.[a-z0-9\-]{1,63}){1,8}/gi;
+// "=" written plainly or percent-encoded any number of times (an address
+// inside a "next=" parameter). Group 1 holds the "25"s: how deep it is encoded.
+const EQUALS = /=|%((?:25){0,6})3D/gi;
+// The JSON form, in an error that quotes a response: "name":"value".
+const JSON_PAIR = /"([^"\\\n]{1,80})"\s{0,4}:\s{0,4}"/g;
+const NAME_TAIL = /[\p{L}\p{N}_.\-\[\]:~+$]{1,80}$/u;
+const ESCAPE = /%([0-9A-F]{2})/gi;
+const USERINFO = /\b([a-z][a-z0-9+.\-]{0,20}:\/\/)[^/?#@\s"'<>]{1,512}@/gi;
+const USERINFO_RELATIVE = /(^|[\s"'=(,])(\/\/)[^/?#@\s"'<>]{1,512}@/g;
+const EMAIL =
+  /(?<!%)(?<!%[0-9A-Fa-f])(?:[\p{L}\p{N}_.+\-]|%(?:25){0,4}2B){1,64}(?:@|%(?:25){0,4}40)\p{L}[\p{L}\p{N}\-]{0,62}(?:\.[\p{L}\p{N}\-]{1,63}){0,8}\.\p{L}{2,24}/giu;
 const WHOLE_ADDRESS = /^\s*(?:https?:\/\/|\/)\S*$/i;
+const ADDRESS_IN_TEXT = /((?:https?|wss?):\/\/[^\s"'<>?#]{1,2048})[?#][^\s"'<>]*/gi;
+
 /** Pure: whether analytics runs for this key on this host. */
 export function analyticsEnabled(
   key: string | undefined,
@@ -105,68 +109,144 @@ export function analyticsEnabled(
   return Boolean(key?.trim()) && hosts.includes(hostname.toLowerCase());
 }
 
-/** Where the value starting at `from` ends: at the next separator no more encoded than its own. */
-function valueEnd(text: string, from: number, encoded: number, semicolon: boolean): number {
+function isSecretName(name: string): boolean {
+  const plain = name.replace(/[\[\]]/g, "");
+  return SECRET_NAME.test(plain) || SECRET_SHORT_NAME.test(plain);
+}
+
+/** Undo percent-encoding, however many times it was applied; never throws. */
+function decodeLoosely(text: string): string {
+  for (let i = 0; i < 8 && text.includes("%"); i++) {
+    const next = text.replace(ESCAPE, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+    if (next === text) break;
+    text = next;
+  }
+  return text;
+}
+
+/**
+ * Where the value starting at `from` ends: at a separator of its own address
+ * or of one that encloses it (encoded no more than its "=" was), or where
+ * the address itself must end. "'" and ";" do not end it: a password may
+ * hold them, and removing too much costs nothing.
+ */
+function valueEnd(text: string, from: number, encoded: number): number {
+  if (text[from] === '"') {
+    const close = text.indexOf('"', from + 1);
+    return close === -1 ? text.length : close + 1;
+  }
   for (let i = from; i < text.length; i++) {
     const char = text[i];
-    if (char === "&" || char === "#" || char === '"' || char === "'" || char === "<" || char === ">") return i;
-    if (char === ";" && semicolon) return i;
+    if (char === "&" || char === "#" || char === '"' || char === "<" || char === ">") return i;
     if (char === " " || char === "\n" || char === "\t" || char === "\r") return i;
     if (char !== "%" || encoded < 0) continue;
-    // "%26", "%2526", …: a separator of the enclosing address, up to our own level.
     let j = i + 1;
     let level = 0;
     while (level < encoded && text.startsWith("25", j)) {
       j += 2;
       level++;
     }
-    const code = text.slice(j, j + 2).toUpperCase();
-    if (code === "26" || code === "23" || (code === "3B" && semicolon)) return i;
+    const code = text.slice(j, j + 2);
+    if (code === "26" || code === "23") return i;
   }
   return text.length;
 }
 
+/** Every "name=value" whose name reads as a secret loses its value. */
 function scrubParams(text: string): string {
-  PARAM_HEAD.lastIndex = 0;
+  if (!text.includes("=") && !/%(?:25)*3D/i.test(text)) return text;
+  EQUALS.lastIndex = 0;
   let out = "";
   let copied = 0;
-  for (let head = PARAM_HEAD.exec(text); head; head = PARAM_HEAD.exec(text)) {
-    const [whole, separator, levels, name] = head;
-    const plainName = name.replace(/%5B|%5D|[\[\]]/gi, "");
-    const start = head.index + whole.length;
-    if (SECRET_NAME.test(plainName) || SECRET_SHORT_NAME.test(plainName)) {
-      const encoded = levels === undefined ? -1 : levels.length / 2;
-      const end = valueEnd(text, start, encoded, /^(?:;|%(?:25)*3B)$/i.test(separator));
-      out += text.slice(copied, start);
-      copied = end;
-      PARAM_HEAD.lastIndex = end;
-    } else if (whole.length === 0) PARAM_HEAD.lastIndex++;
+  let after = 0;
+  for (let equals = EQUALS.exec(text); equals; equals = EQUALS.exec(text)) {
+    // The name is whatever identifier ends at the "=", read through any encoding.
+    // It cannot reach back past the "=" before this one.
+    const before = text.slice(Math.max(after, equals.index - 240), equals.index);
+    after = equals.index + equals[0].length;
+    const name = NAME_TAIL.exec(decodeLoosely(before))?.[0];
+    if (!name || !isSecretName(name)) continue;
+    const start = equals.index + equals[0].length;
+    const encoded = equals[1] === undefined ? -1 : equals[1].length / 2;
+    const end = valueEnd(text, start, encoded);
+    out += text.slice(copied, start) + (text[start] === '"' ? '""' : "");
+    copied = end;
+    after = end;
+    EQUALS.lastIndex = end;
+  }
+  return copied ? out + text.slice(copied) : text;
+}
+
+function scrubJson(text: string): string {
+  if (!text.includes('":')&& !text.includes('" :')) return text;
+  JSON_PAIR.lastIndex = 0;
+  let out = "";
+  let copied = 0;
+  for (let pair = JSON_PAIR.exec(text); pair; pair = JSON_PAIR.exec(text)) {
+    if (!isSecretName(pair[1])) continue;
+    const start = pair.index + pair[0].length;
+    let end = start;
+    while (end < text.length && text[end] !== '"') end += text[end] === "\\" ? 2 : 1;
+    out += text.slice(copied, start);
+    copied = Math.min(end, text.length);
+    JSON_PAIR.lastIndex = copied;
+  }
+  return copied ? out + text.slice(copied) : text;
+}
+
+const isTokenChar = (code: number) =>
+  (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95 || code === 45;
+
+/** Signed tokens: "eyJ…", a dot, a part, a dot, a part. One pass over the text. */
+function scrubTokens(text: string): string {
+  let at = text.indexOf("eyJ");
+  if (at === -1) return text;
+  const run = (from: number) => {
+    let end = from;
+    while (end < text.length && isTokenChar(text.charCodeAt(end))) end++;
+    return end;
+  };
+  let out = "";
+  let copied = 0;
+  while (at !== -1) {
+    const first = run(at);
+    const second = text[first] === "." ? run(first + 1) : -1;
+    const third = second !== -1 && text[second] === "." ? run(second + 1) : -1;
+    if (third !== -1 && first - at >= 8 && second - first > 8 && third - second > 8) {
+      out += text.slice(copied, at) + "<token>";
+      copied = third;
+      at = text.indexOf("eyJ", third);
+    } else at = text.indexOf("eyJ", second === -1 ? first : first + 1);
   }
   return copied ? out + text.slice(copied) : text;
 }
 
 /**
- * Pure: text without the credentials and addresses of people that an
- * address in it carries. A parameter named like a secret keeps its name and
- * loses its value ("?code=&next=/"), wherever it is: a whole address, a
- * relative one, one nested in another parameter, one inside other text.
- * "user:password@", signed tokens (JWTs) and email addresses go too.
- * `privateUrls` also drops the whole query and fragment when the text is one
- * address, absolute or starting with "/".
+ * Pure: text without the credentials and addresses of people that it
+ * carries. Wherever "name=value" appears with a name that reads as a secret
+ * (in a whole address, a relative one, one nested in another parameter, a
+ * cookie header, an error message), the value goes and the name stays
+ * ("?code=&next=/"); so does a secret "name":"value" in quoted JSON.
+ * "user:password@", signed tokens (JWTs) and email addresses go wherever
+ * they are. `privateUrls` also drops the whole query and fragment of an
+ * address: of the text when it is one, absolute or starting with "/", and of
+ * any absolute address inside it.
  *
- * It does not understand prose: a secret that is a path segment, or sits in
- * a message with no "name=" before it, stays. Keep those out of addresses
- * and error messages.
+ * It does not understand prose: a secret that is a path segment, or has no
+ * name before it, stays. Keep those out of addresses and error messages.
  */
 export function scrubText(value: string, privateUrls = false): string {
-  if (privateUrls && WHOLE_ADDRESS.test(value)) {
-    const end = value.search(/[?#]/);
-    if (end !== -1) value = value.slice(0, end);
+  if (privateUrls) {
+    if (WHOLE_ADDRESS.test(value)) {
+      const end = value.search(/[?#]/);
+      if (end !== -1) value = value.slice(0, end);
+    } else if (value.includes("://")) value = value.replace(ADDRESS_IN_TEXT, "$1");
   }
-  return scrubParams(value)
-    .replace(USERINFO, "$1")
-    .replace(JWT, "<token>")
-    .replace(EMAIL, "<email>");
+  value = scrubJson(scrubParams(value));
+  if (value.includes("//")) value = value.replace(USERINFO, "$1").replace(USERINFO_RELATIVE, "$1$2");
+  value = scrubTokens(value);
+  if (value.includes("@") || /%(?:25)*40/.test(value)) value = value.replace(EMAIL, "<email>");
+  return value;
 }
 
 /** Pure: `value` with every text in it scrubbed, in place, however deep. */
@@ -246,7 +326,7 @@ export function startAnalytics(options: AnalyticsOptions): void {
         key,
         site: options.site,
         apiHost: options.apiHost ?? DEFAULT_API_HOST,
-        autocapture: options.autocapture ?? true,
+        autocapture: options.autocapture ?? !options.privateUrls,
         privateUrls: options.privateUrls ?? false,
         countAutomated: options.countAutomated ?? false,
       }),
@@ -257,9 +337,12 @@ export function startAnalytics(options: AnalyticsOptions): void {
 }
 
 function withClient(run: (ready: AnalyticsClient) => void): Promise<void> {
-  return client.then((ready) => {
-    if (ready) run(ready);
-  });
+  return client
+    .then((ready) => {
+      if (ready) run(ready);
+    })
+    // Analytics failing must never fail what called it (a sign-out).
+    .catch(() => undefined);
 }
 
 /**
@@ -291,6 +374,8 @@ export function openConsent(): void {
 /**
  * Tie this browser's events to a signed-in person. Without consent to
  * cookies the visit stays anonymous; the name is applied if they allow them.
+ * `id` must be opaque (an account's uuid), never an email address: it is
+ * kept in a cookie as given.
  */
 export function identify(
   id: string,

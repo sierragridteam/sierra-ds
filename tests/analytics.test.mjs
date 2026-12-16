@@ -42,10 +42,13 @@ test("a parameter is secret by what its name contains, in any case, with bracket
 
 test("a secret value ends at its own separator, not at an encoded one inside it", () => {
   assert.equal(scrubText("/x?password=ab%26SECRET&ok=1"), "/x?password=&ok=1");
-  assert.equal(scrubText("/x?password=ab%3BSECRET;x)]}"), "/x?password=");
+  assert.equal(scrubText("/x?password=ab%3BSECRET;x)]}'O"), "/x?password=");
+  assert.equal(scrubText("/x?password=O'SEKRET&x=1"), "/x?password=&x=1");
   assert.equal(scrubText("/login?email=SECmail%2Bx%26y@x.org"), "/login?email=");
   assert.equal(scrubText("/x?token=abc)SECRET&z=1"), "/x?token=&z=1");
   assert.equal(scrubText('<a href="/x?token=abc">'), '<a href="/x?token=">');
+  assert.equal(scrubText('/x?token="SEKRET"&v=1'), '/x?token=""&v=1');
+  assert.equal(scrubText('a:attr__data-key="SEKRET"nth-child="1"'), 'a:attr__data-key=""nth-child="1"');
   assert.equal(scrubText("failed for /x?token=abc (503)"), "failed for /x?token= (503)");
 });
 
@@ -72,10 +75,40 @@ test("credentials are found in relative addresses, hash routes, nested addresses
   );
 });
 
+test("a name is read through any encoding, and needs no separator before it", () => {
+  for (const [given, expected] of [
+    ["/x?my%2Dtoken=S&ok=1", "/x?my%2Dtoken=&ok=1"],
+    ["/x?%74oken=S&ok=1", "/x?%74oken=&ok=1"],
+    ["/x?sb:token=S&my~token=S&access+token=S&$token=S&ok=1", "/x?sb:token=&my~token=&access+token=&$token=&ok=1"],
+    ["?next=%2Fcb%3Fuser%255Btoken%255D%3DSEKRET%26ok%3D1", "?next=%2Fcb%3Fuser%255Btoken%255D%3D%26ok%3D1"],
+    [`/x?${"a".repeat(120)}_token=S&ok=1`, `/x?${"a".repeat(120)}_token=&ok=1`],
+    ["/x?redirect=token=SEKRET&ok=1", "/x?redirect=token=&ok=1"],
+    ["/x?x=1,token=SEKRET&ok=1", "/x?x=1,token=&ok=1"],
+    ["/x?a=1%25252525253Ftoken%25252525253DSEKRET", "/x?a=1%25252525253Ftoken%25252525253D"],
+    ["Request failed: token=SEKRET for user", "Request failed: token= for user"],
+    ["Error:token=SEKRET", "Error:token="],
+    ["failed (token=SEKRET) again", "failed (token= again"],
+    ["params: a=1, password=SEKRET", "params: a=1, password="],
+    ["Cookie: a=1; session=SEKRET; sb-access-token=SEKRET2", "Cookie: a=1; session= sb-access-token="],
+    ['upstream said {"access_token":"SEKRET","expires_in":3600, "user" : {"password" : "a\\"b"}}', 'upstream said {"access_token":"","expires_in":3600, "user" : {"password" : ""}}'],
+  ])
+    assert.equal(scrubText(given), expected);
+});
+
 test("passwords in an address, signed tokens and email addresses are removed wherever they are", () => {
   assert.equal(scrubText("https://user:secret@m.example/x"), "https://m.example/x");
   assert.equal(scrubText(`/cb#${JWT}`), "/cb#<token>");
-  assert.equal(scrubText(`upstream said {"access_token":"${JWT}"}`), 'upstream said {"access_token":"<token>"}');
+  assert.equal(scrubText(`upstream said ${JWT}.`), "upstream said <token>.");
+  assert.equal(scrubText(`?next=%2Fcb%3Fdata%3D${JWT}%26ok%3D1`), "?next=%2Fcb%3Fdata%3D<token>%26ok%3D1");
+  assert.equal(scrubText(`Bearer%20sb_${JWT}`), "Bearer%20sb_<token>");
+  const long = `eyJ${"a".repeat(20_000)}.${"b".repeat(20_000)}.${"c".repeat(5_000)}`;
+  assert.equal(scrubText(`x ${long} y`), "x <token> y");
+  assert.equal(scrubText("eyJhbGci.eyJ is not a token.eyJzdWIi"), "eyJhbGci.eyJ is not a token.eyJzdWIi");
+  assert.equal(scrubText("postgres://jane:p!SEKRET@db.internal/app"), "postgres://db.internal/app");
+  assert.equal(scrubText('see "//jane:pw@host/x"'), 'see "//host/x"');
+  assert.equal(scrubText("?next=%2Fcb%3Fwho%3Djane%2540example.org"), "?next=%2Fcb%3Fwho%3D<email>");
+  assert.equal(scrubText("to jane%2Bnews%40example.org now"), "to <email> now");
+  assert.equal(scrubText("to josé@exämple.org now"), "to <email> now");
   assert.equal(scrubText("?login_hint=jane.doe+x@mail.example.org&ok=1"), "?login_hint=<email>&ok=1");
   assert.equal(scrubText("?q=jane%40x.org&ok=1"), "?q=<email>&ok=1");
   assert.equal(scrubText("/members/jane@x.org/edit"), "/members/<email>/edit");
@@ -96,6 +129,10 @@ test("text with nothing secret is returned exactly as given", () => {
     "the code is abc",
     "a;b;c=1",
     "TypeError: Cannot read properties of undefined (reading 'token')",
+    "/brand/logo@2x.png",
+    "node_modules/@sierragridteam/design-system@0.10.0/src/lib/ui.ts",
+    'a.btn:attr__class="btn"nth-child="1"nth-of-type="1"href="/roads/"',
+    '{"status":"ok","count":3}',
   ])
     assert.equal(scrubText(value), value);
 });
@@ -108,8 +145,9 @@ test("private addresses lose their whole query and fragment, absolute or relativ
   assert.equal(scrubText("/members?q=jane+doe#row-7", true), "/members");
   assert.equal(scrubText("https://members.sierragridteam.org/members#row-7", true), "https://members.sierragridteam.org/members");
   assert.equal(scrubText("https://members.sierragridteam.org/members", true), "https://members.sierragridteam.org/members");
-  // Inside other text an address is not recognised as one: only its secrets go.
-  assert.equal(scrubText("failed for https://m.example/a?q=1&code=2", true), "failed for https://m.example/a?q=1&code=");
+  // An absolute address inside other text loses them too; a relative one there only its secrets.
+  assert.equal(scrubText("failed for https://m.example/a?q=1&code=2 (503)", true), "failed for https://m.example/a (503)");
+  assert.equal(scrubText('a:attr__href="/members?q=jane&code=2"', true), 'a:attr__href="/members?q=jane&code="');
 });
 
 test("long text is scrubbed in time proportional to its length", () => {
@@ -122,6 +160,13 @@ test("long text is scrubbed in time proportional to its length", () => {
     "&token=".repeat(70_000),
     "https://".repeat(60_000),
     ("a".repeat(64) + "@b.").repeat(7_000),
+    "eyJ".repeat(300_000),
+    "eyJaaaaaaaa.".repeat(80_000),
+    "%3D".repeat(300_000),
+    "token%253D%2526".repeat(60_000),
+    '"a":"'.repeat(200_000),
+    "//a".repeat(300_000),
+    "x://".repeat(200_000),
   ]) {
     const started = performance.now();
     scrubText(text);

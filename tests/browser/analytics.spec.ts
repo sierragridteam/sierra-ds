@@ -192,6 +192,63 @@ test("what the browser keeps is scrubbed too: the entry address and the referrer
   expect(decodeURIComponent((await stored(page)).all)).not.toMatch(/SEC[a-d]|jane/);
 });
 
+// PostHog treats localhost and 127.0.0.1 as its own developer and records an event while it starts,
+// which changes when it writes what it keeps. A visitor's order of events needs another hostname:
+// serve the same site under one.
+const ELSEWHERE = "http://grid.test:4329";
+async function serveElsewhere(page: Page) {
+  await page.route(`${ELSEWHERE}/**`, async (route) => {
+    const url = route.request().url();
+    if (new URL(url).pathname.startsWith("/ingest/")) return route.fallback();
+    const response = await route.fetch({ url: url.replace(ELSEWHERE, ORIGIN) });
+    await route.fulfill({ response });
+  });
+}
+
+test("a visitor who allowed cookies earlier: what a later page, a sign-out and a new session keep is scrubbed", async ({ context }) => {
+  const first = await context.newPage();
+  const { events } = await record(first);
+  await serveElsewhere(first);
+  await first.goto(`${ELSEWHERE}/compat/analytics/`);
+  await panel(first).getByRole("button", { name: "Allow" }).click();
+  await expect.poll(async () => (await stored(first)).cookies).toContain("ph_phc_demo_posthog");
+  await first.close();
+
+  // Later, a sign-in link: the page before carried the credential, and so does this one.
+  const page = await context.newPage();
+  const later = await record(page);
+  await serveElsewhere(page);
+  await page.goto(`${ELSEWHERE}/compat/analytics/?member&reset_password=SECb&who=jane%40x.org`, {
+    referer: `${ELSEWHERE}/auth/callback?code=SECd&x=1`,
+  });
+  expect(await page.evaluate(() => document.referrer)).toContain("SECd");
+  await expect(panel(page)).toBeHidden();
+  await flush(page, later.events);
+  expect(named(later.events, "$pageview")).toHaveLength(1);
+  expect(named(later.events, "$identify")).toHaveLength(1);
+  const clean = async () => {
+    const kept = decodeURIComponent((await stored(page)).all);
+    expect(kept).not.toMatch(/SEC[bd]|jane/);
+    expect(decodeURIComponent(JSON.stringify([...events, ...later.events]))).not.toMatch(/SEC[bd]|jane/);
+    return kept;
+  };
+  // The identity is kept as given, and only that.
+  expect(await clean()).toContain("member-1");
+
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.locator("body[data-signed-out]")).toBeAttached();
+  await flush(page, later.events);
+  expect(await clean()).not.toContain("member-1");
+
+  // Forty minutes idle: PostHog starts a new session on the next event and writes its entry again.
+  await page.clock.install();
+  await page.clock.fastForward("40:00");
+  await flush(page, later.events);
+  const [beforeIdle, afterIdle] = named(later.events, "mark").slice(-2).map((event) => event.properties.$session_id);
+  expect(afterIdle).not.toBe(beforeIdle);
+  await clean();
+});
+
 test("an uncaught error and an unhandled rejection are reported", async ({ page }) => {
   const { events } = await record(page);
   await page.goto("/compat/analytics/");

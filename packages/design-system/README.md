@@ -334,16 +334,20 @@ import Analytics from '@sierragridteam/design-system/components/Analytics.astro'
   revealed only where analytics runs.
 - Credentials and email addresses are removed from what is sent and from
   what PostHog keeps in the browser (the address and referrer a visit began
-  with). In any text, a parameter named like a secret (its name contains
-  `token`, `code`, `key`, `hash`, `auth`, `session`, `passw`, `email` and the
-  like) keeps its name and loses its value, in a page address, a link or form
-  target in a click, a nested `next=` address or an error message. A
-  `user:password@` part, a signed token (JWT) and an email address go
+  with). Wherever `name=value` appears with a name that reads as a secret
+  (it contains `token`, `code`, `key`, `hash`, `auth`, `session`, `passw`,
+  `email` and the like), the value goes and the name stays: in a page
+  address, a link or form target in a click, a nested `next=` address, a
+  cookie header or an error message, and likewise `"name":"value"` in quoted
+  JSON. A `user:password@` part, a signed token (JWT) and an email address go
   wherever they appear. `privateUrls` also removes the whole query and
-  fragment of an address. It does not read prose: a secret that is a path
-  segment, or sits in an error message with no `name=` before it, is sent as
-  it is. A page that receives a credential in its address should drop it
-  (`history.replaceState`) before it does anything else.
+  fragment of an address, and turns click recording off unless `autocapture`
+  says otherwise. It does not read prose: a secret that is a path segment, or
+  has no name before it, is sent as it is. A page that receives a credential
+  in its address should drop it (`history.replaceState`) before it does
+  anything else.
+- Clicks inside the question itself are not recorded; the answer is
+  (PostHog's `$opt_in`).
 - The PostHog library is bundled in its own chunk and loaded on demand. No
   script comes from another origin. With a `connect-src` policy, allow
   `https://us.i.posthog.com`.
@@ -352,6 +356,8 @@ import Analytics from '@sierragridteam/design-system/components/Analytics.astro'
 
 `lib/analytics` has the rest. `identify(id, properties)` after sign-in names
 the person once cookies are allowed; without them the visit stays anonymous.
+The id must be opaque (the account's uuid), never an email address: it is the
+one thing kept and sent exactly as given.
 `resetIdentity()` at sign-out returns a promise: wait for it before leaving
 the page, because the identity is in a cookie every Sierra site shares (a
 member who allowed cookies is the same person on each of them). It settles

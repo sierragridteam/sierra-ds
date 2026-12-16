@@ -22,10 +22,10 @@
   once cookies are allowed and `resetIdentity()` forgets them; `capture()`
   and `captureError()` record an event and a caught error. Credentials
   and email addresses are removed from what is sent and from what PostHog
-  keeps in the browser: a parameter named like a secret loses its value in
-  any address or text, and passwords in an address, signed tokens and email
-  addresses go wherever they are (`privateUrls` removes the whole query and
-  fragment of an address). The package README says what this does not
+  keeps in the browser: a `name=value` whose name reads as a secret loses its value
+  in any address or text, and passwords in an address, signed tokens and
+  email addresses go wherever they are (`privateUrls` removes the whole
+  query and fragment of an address and turns click recording off). The package README says what this does not
   catch. `posthog-js` is bundled into its own chunk and loaded on
   demand; no script comes from another origin, so a script policy of
   `'self'` holds. A site with a `connect-src` policy adds

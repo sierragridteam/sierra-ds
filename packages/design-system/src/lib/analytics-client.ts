@@ -33,6 +33,30 @@ export function createAnalyticsClient(
   options: AnalyticsClientOptions,
 ): AnalyticsClient {
   const { site, privateUrls } = options;
+  // PostHog keeps the address and the referrer a visit began with (in its
+  // cookie, when cookies are allowed). It rewrites them while it records an
+  // event, before before_send runs, so that is where they are scrubbed:
+  // on every event, and after each change of consent or identity.
+  const scrubStored = () => {
+    try {
+      for (const store of [posthog.persistence, posthog.sessionPersistence]) {
+        if (!store) continue;
+        const changed: Record<string, unknown> = {};
+        for (const [name, value] of Object.entries(store.props)) {
+          // The ids are opaque by contract (identify) and must stay as they are.
+          if (name === "distinct_id" || name === "$user_id" || name === "$device_id") continue;
+          const before = JSON.stringify(value);
+          if (before === undefined) continue;
+          const after = scrubDeep(JSON.parse(before) as unknown, privateUrls);
+          if (JSON.stringify(after) !== before) changed[name] = after;
+        }
+        if (Object.keys(changed).length) store.register(changed);
+      }
+    } catch {
+      /* Storage blocked or a value that is not JSON: nothing to rewrite. */
+    }
+  };
+
   posthog.init(options.key, {
     api_host: options.apiHost,
     ui_host: "https://us.posthog.com",
@@ -65,8 +89,10 @@ export function createAnalyticsClient(
     // What it keeps on the device is scrubbed in full below (scrubStored).
     mask_personal_data_properties: true,
     custom_personal_data_properties: [...SECRET_PARAMS],
-    before_send: (event) =>
-      event ? prepareEvent(event, site, privateUrls) : event,
+    before_send: (event) => {
+      scrubStored();
+      return event ? prepareEvent(event, site, privateUrls) : event;
+    },
     __extensionClasses: {
       ...ErrorTrackingExtensions,
       autocapture: AnalyticsExtensions.autocapture,
@@ -74,21 +100,6 @@ export function createAnalyticsClient(
     },
   });
 
-  // PostHog keeps the address and the referrer the visit began with (in its
-  // cookie, when cookies are allowed), and those never pass before_send.
-  const scrubStored = () => {
-    for (const store of [posthog.persistence, posthog.sessionPersistence]) {
-      if (!store) continue;
-      const changed: Record<string, unknown> = {};
-      for (const [name, value] of Object.entries(store.props)) {
-        const before = JSON.stringify(value);
-        if (before === undefined) continue;
-        const after = scrubDeep(JSON.parse(before) as unknown, privateUrls);
-        if (JSON.stringify(after) !== before) changed[name] = after;
-      }
-      if (Object.keys(changed).length) store.register(changed);
-    }
-  };
   scrubStored();
 
   const consent = () => posthog.get_explicit_consent_status();

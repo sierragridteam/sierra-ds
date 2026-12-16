@@ -21,7 +21,7 @@ interface Props extends HTMLAttributes<"section"> {
   site: string;
   /** Hostnames analytics runs on. */
   hosts: readonly string[];
-  /** Record clicks and form submissions (default true). */
+  /** Record clicks and form submissions (default true; false with privateUrls). */
   autocapture?: boolean;
   /** Strip the whole query and fragment from recorded addresses. */
   privateUrls?: boolean;
@@ -36,8 +36,8 @@ const {
   key,
   site,
   hosts,
-  autocapture = true,
   privateUrls = false,
+  autocapture = !privateUrls,
   apiHost,
   countAutomated = false,
   message = "Allow cookies, so we can tell a return visit from a new one?",
@@ -47,7 +47,7 @@ const {
 const options = { key, site, hosts, autocapture, privateUrls, apiHost, countAutomated };
 ---
 
-<sierra-analytics data-options={JSON.stringify(options)}>
+<sierra-analytics class="ph-no-capture" data-options={JSON.stringify(options)}>
   {
     key && (
       <section class:list={["consent", cls]} aria-label="Cookies" hidden {...rest}>

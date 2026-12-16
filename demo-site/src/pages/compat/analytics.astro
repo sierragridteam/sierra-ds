@@ -23,7 +23,7 @@ import Analytics from "@sierragridteam/design-system/components/Analytics.astro"
       <button class="btn btn--outline btn--sm" type="button" id="mark">Mark</button></p>
     <p><button class="btn btn--ghost btn--sm" type="button" data-analytics-consent hidden>Cookies</button></p>
   </main>
-  <Analytics key="phc_demo" site="demo" hosts={["127.0.0.1", "localhost"]} apiHost="/ingest" countAutomated />
+  <Analytics key="phc_demo" site="demo" hosts={["127.0.0.1", "localhost", "grid.test"]} apiHost="/ingest" countAutomated />
 </BaseLayout>
 
 <script>
