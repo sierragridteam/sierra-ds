@@ -347,10 +347,15 @@ import Analytics from '@sierragridteam/design-system/components/Analytics.astro'
   secret (`data-token`) is sent empty. `privateUrls` also removes the whole query and
   fragment of an address (the text when it is one, and absolute addresses
   inside other text), and turns click recording off unless `autocapture` says
-  otherwise. It does not read prose: a secret that is a path segment, or has
-  no `name=` before it, is sent as it is. A page that receives a credential in
-  its address should drop it (`history.replaceState`) before it does anything
-  else.
+  otherwise.
+
+  This is a filter for the shapes credentials usually take, not a guarantee.
+  It does not read prose: a secret that is a path segment, has no `name=`
+  before it (`Authorization: Bearer …`, `token = …`), holds a space, is a
+  number in JSON (`"otp":123456`) or sits in a `user:password@` that is itself
+  percent-encoded is sent as it is. Keep credentials out of addresses, markup
+  and error messages; a page that receives one in its address should drop it
+  (`history.replaceState`) before it does anything else.
 - Clicks inside the question itself are not recorded; the answer is
   (PostHog's `$opt_in`).
 - The PostHog library is bundled in its own chunk and loaded on demand. No

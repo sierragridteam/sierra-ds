@@ -96,6 +96,9 @@ test("a click's path keeps its attributes when a tag or class reads like a secre
     'a:attr__title="Enter code="nth-child="1"nth-of-type="2"',
     'a:attr__href="/reset/token="text="/r/token="',
     `a:attr__title="it's"nth-child="1";div.x:attr__id="o'clock"nth-child="3"`,
+    'div.@container.flex.gap-4:nth-child="1"nth-of-type="2"',
+    'div.data-[code=open]:hidden.flex:attr__id="x"nth-child="1"',
+    'a:text="say \\"hi\\" to them"nth-child="1"',
   ]) {
     assert.equal(scrubChain(chain), chain);
     assert.equal(prepareEvent({ properties: { $elements_chain: chain } }, "grid").properties.$elements_chain, chain);
@@ -111,11 +114,26 @@ test("in a click's path each attribute is scrubbed on its own, and one named lik
     [`a:attr__title="code='tis"nth-child="1";div.x:attr__id="it's"`, `a:attr__title="code=''"nth-child="1";div.x:attr__id="it's"`],
     ['a:attr__data-json="{\\"token\\":\\"S\\",\\"n\\":1}"nth-child="1"', 'a:attr__data-json="{\\"token\\":\\"\\",\\"n\\":1}"nth-child="1"'],
     ['a:text="mail jane@x.org"href="https://u:p@h/x"', 'a:text="mail <removed>"href="https://h/x"'],
+    ['a:attr__data-token.id="S"attr__data-auth:user="T"nth-child="1"', 'a:attr__data-token.id=""attr__data-auth:user=""nth-child="1"'],
+    // A value that ended in a backslash: the quote closes it when a name follows.
+    ['a:attr__data-path="C:\\"attr__data-token="S"nth-child="1"', 'a:attr__data-path="C:"attr__data-token=""nth-child="1"'],
+    // A quote PostHog escaped twice over is still inside the value.
+    ['a:text="jwt%3D\\\\"S\\\\" x"nth-child="1"', 'a:text="jwt%3D\\"\\" x"nth-child="1"'],
+    ['a:text="\\"sid\\": \\"a\\"S\\""nth-child="1"', 'a:text="\\"sid\\": \\"\\""nth-child="1"'],
   ]) {
     assert.equal(scrubChain(chain), expected);
     assert.equal(scrubChain(expected), expected);
   }
   assert.equal(scrubChain('a:attr__href="/members?q=jane&code=2"nth-child="1"', true), 'a:attr__href="/members"nth-child="1"');
+  assert.equal(scrubChain('a:href="/a\\?q=1"nth-child="1"', true), 'a:href="/a"nth-child="1"');
+  // Not a path at all: read as text.
+  assert.equal(scrubChain("see /x?token=abc"), "see /x?token=");
+  const long = "a".repeat(1_000_000);
+  const started = performance.now();
+  scrubChain(long);
+  scrubChain('a="' + long);
+  scrubChain('a:x="\\\\'.repeat(200_000));
+  assert.ok(performance.now() - started < 1000);
   const event = prepareEvent({ properties: { $elements: [{ tag_name: "input", "attr__data-token": "abc", attr__class: "input--code" }] } }, "grid");
   assert.deepEqual(event.properties.$elements, [{ tag_name: "input", "attr__data-token": "", attr__class: "input--code" }]);
 });
@@ -156,6 +174,13 @@ test("passwords in an address, signed tokens and email addresses are removed whe
   assert.equal(scrubText("eyJhbGci.eyJ is not a token.eyJzdWIi"), "eyJhbGci.eyJ is not a token.eyJzdWIi");
   assert.equal(scrubText("postgres://jane:p!SEKRET@db.internal/app"), "postgres://db.internal/app");
   assert.equal(scrubText("https://jane:p@ss@db/app"), "https://db/app");
+  assert.equal(scrubText("postgres://admin:it'sSEKRET@db:5432/x"), "postgres://db:5432/x");
+  assert.equal(scrubText("bob@163.com, jane@3m.com"), "<removed>, <removed>");
+  assert.equal(scrubText("/img/icon@x2.png logo@2x.png pkg@0.10.0"), "/img/icon@x2.png logo@2x.png pkg@0.10.0");
+  assert.equal(scrubText("eyJhbGciOiJIUzI1NiJ9.e30.SEKRETsignature123"), "<removed>");
+  assert.equal(scrubText("eyJhbGciOiJIUzI1NiJ9.abcdefghij.klmnopqrstu.SEKRETpart4.part5 x"), "<removed> x");
+  assert.equal(scrubText("token='it\\'s SEKRET' x"), "token='' x");
+  assert.equal(scrubText('{"sid": "a\\"b"c", "n": 1}'), '{"sid": "", "n": 1}');
   assert.equal(scrubText("to o'brien@x.org and jane%2Edoe%40x.org"), "to <removed> and <removed>");
   assert.equal(scrubText('{"jane@x.org":"Jane Doe"}'), '{"<removed>":"Jane Doe"}');
   assert.equal(scrubText('see "//jane:pw@host/x"'), 'see "//host/x"');
@@ -213,6 +238,8 @@ test("scrubbing what is already scrubbed changes nothing", () => {
     '/cb?token="S"x&y=1',
     '{\\"token\\":\\"S\\"}',
     '/x#{"token":"a b"}',
+    "sid%253Da%2526x@h.co",
+    "j@x.orgtoken%3DSEKRET",
     'Cookie: session={"id":"abc","u":7}',
     '{"jane@x.org":"Jane Doe","password":"x"}',
     "https://jane:p@ss@db/app?next=%2Fcb%3Fcode%3Dabc",

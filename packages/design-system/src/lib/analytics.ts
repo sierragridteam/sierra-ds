@@ -97,10 +97,10 @@ const JSON_PAIR_ESCAPED = /\\"([^"\\\n]{1,240})\\"\s{0,16}:\s{0,16}\\"/g;
 const NAME_TAIL = /[\p{L}\p{N}_.\-\[\]~+$]{1,240}$/u;
 const ESCAPE = /%([0-9A-F]{2})/gi;
 // Up to the last "@" before the path: a password may hold one.
-const USERINFO = /\b([a-z][a-z0-9+.\-]{0,20}:\/\/)[^/?#\s"'<>]{1,512}@/gi;
-const USERINFO_RELATIVE = /(^|[\s"'=(,])(\/\/)[^/?#\s"'<>:]{0,128}:[^/?#\s"'<>]{0,512}@/g;
+const USERINFO = /\b([a-z][a-z0-9+.\-]{0,20}:\/\/)[^/?#\s"<>]{1,512}@/gi;
+const USERINFO_RELATIVE = /(^|[\s"'=(,])(\/\/)[^/?#\s"<>:]{0,128}:[^/?#\s"<>]{0,512}@/g;
 const EMAIL =
-  /(?<!%)(?<!%[0-9A-Fa-f])(?:[\p{L}\p{N}_.+\-']|%(?:25){0,4}2[BE]){1,64}(?:@|%(?:25){0,4}40)\p{L}[\p{L}\p{N}\-]{0,62}(?:\.[\p{L}\p{N}\-]{1,63}){0,8}\.\p{L}{2,24}/giu;
+  /(?<!%)(?<!%[0-9A-Fa-f])(?:[\p{L}\p{N}_.+\-']|%(?:25){0,4}2[BE]){1,64}(?:@|%(?:25){0,4}40)[\p{L}\p{N}][\p{L}\p{N}\-]{0,62}(?:\.[\p{L}\p{N}\-]{1,63}){0,8}\.(?!(?:png|jpe?g|gif|svg|webp|avif|ico|js|mjs|cjs|ts|css|map|json|html?|woff2?)(?![\p{L}\p{N}]))\p{L}{2,24}/giu;
 const WHOLE_ADDRESS = /^\s*(?:https?:\/\/|\/)\S*$/i;
 const ADDRESS_IN_TEXT = /((?:https?|wss?):\/\/[^\s"'<>?#]{1,2048})(?:[?#]\S*)?/gi;
 
@@ -139,8 +139,8 @@ function openingQuote(text: string, from: number): string {
 /**
  * Where the value starting at `from` ends. A quoted value ends after its
  * closing quote and whatever runs on from it, or with the text when the
- * quote is never closed. Any other ends at "&", at white space, or at an encoded "&" or "#" of an address
- * that encloses it. Nothing else ends it, not even the quote that closes the
+ * quote is never closed. Any other ends at "&", at white space, or at an encoded "&" of an address that
+ * encloses it. Nothing else ends it, not even the quote that closes the
  * markup or JSON it sits in: a password may hold any of those, and removing
  * too much costs nothing.
  */
@@ -149,7 +149,7 @@ function valueEnd(text: string, from: number, encoded: number, quote: string): n
     let close = -1;
     for (let i = from + quote.length; i < text.length && close === -1; i++) {
       if (text.startsWith(quote, i)) close = i + quote.length;
-      else if (text[i] === "\\" && quote === '"') i++;
+      else if (text[i] === "\\") i++;
     }
     if (close === -1) return text.length;
     // What runs on after the closing quote goes too: the quote may have been part of the value.
@@ -166,8 +166,7 @@ function valueEnd(text: string, from: number, encoded: number, quote: string): n
       j += 2;
       level++;
     }
-    const code = text.slice(j, j + 2);
-    if (code === "26" || code === "23") return i;
+    if (text.startsWith("26", j)) return i;
   }
   return text.length;
 }
@@ -210,7 +209,14 @@ function scrubJsonPairs(text: string, pair: RegExp, quote: string): string {
     const start = found.index + found[0].length;
     // To the closing quote, which stays; to the end when there is none.
     let end = start;
-    while (end < text.length && !text.startsWith(quote, end)) end += text[end] === "\\" && quote === '"' ? 2 : 1;
+    const closes = (at: number) => at >= text.length || text.startsWith(quote, at);
+    const step = (at: number) => at + (text[at] === "\\" && quote === '"' ? 2 : 1);
+    while (!closes(end)) end = step(end);
+    // A closing quote is followed by "," "}" "]" or the end. Anything else and the quote was inside the value.
+    while (end < text.length && !/^(?:\\?["'])?\s*(?:[,}\]]|$)/.test(text.slice(end + quote.length, end + quote.length + 24))) {
+      end = step(end);
+      while (!closes(end)) end = step(end);
+    }
     out += text.slice(copied, start);
     copied = Math.min(end, text.length);
     pair.lastIndex = copied;
@@ -242,10 +248,13 @@ function scrubTokens(text: string): string {
     const first = run(at);
     const second = text[first] === "." ? run(first + 1) : -1;
     const third = second !== -1 && text[second] === "." ? run(second + 1) : -1;
-    if (third !== -1 && first - at >= 8 && second - first > 8 && third - second > 8) {
+    if (third !== -1 && first - at >= 8 && second - first > 2 && third - second > 8) {
+      // An encrypted token has two parts more.
+      let last = third;
+      while (text[last] === "." && run(last + 1) > last + 1) last = run(last + 1);
       out += text.slice(copied, at) + REMOVED;
-      copied = third;
-      at = text.indexOf("eyJ", third);
+      copied = last;
+      at = text.indexOf("eyJ", last);
     } else at = text.indexOf("eyJ", second === -1 ? first : first + 1);
   }
   return copied ? out + text.slice(copied) : text;
@@ -269,10 +278,13 @@ function scrubTokens(text: string): string {
  */
 export function scrubText(value: string, privateUrls = false): string {
   if (privateUrls) value = withoutQueries(value);
+  // Named values, then whole things, then named values again: an address
+  // that goes can take the end of a value's marker with it.
   value = scrubJson(scrubParams(value));
   if (value.includes("//")) value = value.replace(USERINFO, "$1").replace(USERINFO_RELATIVE, "$1$2");
   value = scrubTokens(value);
   if (value.includes("@") || /%(?:25)*40/.test(value)) value = value.replace(EMAIL, REMOVED);
+  value = scrubJson(scrubParams(value));
   // Again: what was removed may have been all that kept the text from being an address.
   return privateUrls ? withoutQueries(value) : value;
 }
@@ -285,29 +297,48 @@ function withoutQueries(value: string): string {
   return value.includes("://") ? value.replace(ADDRESS_IN_TEXT, "$1") : value;
 }
 
-// One attribute of a click's path as PostHog writes it: name="value", with
-// any '"' inside the value written as '\"'.
-const CHAIN_ATTRIBUTE = /([\p{L}\p{N}_\-$]+)="((?:[^"\\]|\\[\s\S])*)"/gu;
-const isSecretAttribute = (name: string) => isSecretName(name.replace(/^attr__/, ""));
+const isSecretAttribute = (name: string) => name.startsWith("attr__") && isSecretName(name.slice(6));
+// The names PostHog gives a click's attributes. After '\"' one of these means
+// the value ended in a backslash and the quote closes it.
+const CHAIN_NAME_AHEAD = /(?:attr__[^"=\s]{0,200}|attr_id|nth-child|nth-of-type|text|href)="/y;
 
 /**
  * Pure: a click's path (PostHog's `$elements_chain`) with each attribute's
  * value scrubbed on its own, and emptied when the attribute's name reads as
- * a secret (`data-token`). Tags, classes and the structure are left alone.
+ * a secret (`data-token`). PostHog writes it as
+ * `tag.class:name="value"name="value";tag…`, a '"' inside a value as '\"'.
+ * Tags, classes and names are never changed. One pass over the text.
  */
 export function scrubChain(chain: string, privateUrls = false): string {
   let out = "";
-  let copied = 0;
-  CHAIN_ATTRIBUTE.lastIndex = 0;
-  for (let found = CHAIN_ATTRIBUTE.exec(chain); found; found = CHAIN_ATTRIBUTE.exec(chain)) {
-    const value = isSecretAttribute(found[1])
-      ? ""
-      : scrubText(found[2].replace(/\\"/g, '"'), privateUrls).replace(/"|\\"/g, '\\"');
-    // Between attributes there is a tag and its classes; anything else there is read as plain text.
-    out += scrubText(chain.slice(copied, found.index), privateUrls) + found[1] + '="' + value + '"';
-    copied = CHAIN_ATTRIBUTE.lastIndex;
+  let at = 0;
+  for (let equals = chain.indexOf('="'); equals !== -1; equals = chain.indexOf('="', at)) {
+    // The value runs to the first '"' with no backslash before it. One with a
+    // backslash is part of the value, unless a name follows it or the text ends.
+    let end = equals + 2;
+    for (end = chain.indexOf('"', end); end !== -1; end = chain.indexOf('"', end + 1)) {
+      if (chain[end - 1] !== "\\") break;
+      CHAIN_NAME_AHEAD.lastIndex = end + 1;
+      if (end + 1 >= chain.length || CHAIN_NAME_AHEAD.test(chain)) break;
+    }
+    const closed = end !== -1;
+    if (!closed) end = chain.length;
+    // Before the "=": a name alone, or at the start of an element its tag and classes, ":" and the name.
+    const before = chain.slice(at, equals);
+    const element = at === 0 || before.startsWith(";") ? before.indexOf(":attr__") : -1;
+    let value = "";
+    if (!isSecretAttribute(element === -1 ? before : before.slice(element + 1))) {
+      const raw = chain.slice(equals + 2, Math.min(end, chain.length));
+      value = scrubText(raw.replace(/\\"/g, '"'), privateUrls)
+        .replace(/\\+$/, "")
+        .replace(/"|\\"/g, '\\"');
+    }
+    // A tag, classes and a name hold no white space or quote: anything that does was misread, and is text.
+    out += (/[\s"]/.test(before) ? scrubText(before, privateUrls) : before) + '="' + value + (closed ? '"' : "");
+    at = Math.min(end + 1, chain.length);
   }
-  return out + scrubText(chain.slice(copied), privateUrls);
+  // No attribute at all: not a path PostHog wrote, so it is read as plain text.
+  return at === 0 ? scrubText(chain, privateUrls) : out + chain.slice(at);
 }
 
 /** Pure: `value` with every text in it scrubbed, in place, however deep. */
@@ -361,7 +392,7 @@ export function prepareEvent<T extends AnalyticsEvent>(
     for (const element of elements as Record<string, unknown>[])
       if (element && typeof element === "object")
         for (const name of Object.keys(element))
-          if (name.startsWith("attr__") && isSecretAttribute(name) && typeof element[name] === "string") element[name] = "";
+          if (isSecretAttribute(name) && typeof element[name] === "string") element[name] = "";
   const seen = new WeakSet<object>();
   scrubDeep(event.properties, privateUrls, seen);
   if (typeof chain === "string") event.properties.$elements_chain = scrubChain(chain, privateUrls);
