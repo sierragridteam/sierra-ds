@@ -2,6 +2,8 @@ packages:
   - 'packages/*'
   - 'demo-site'
 allowBuilds:
+  # posthog-js depends on core-js, whose install script only prints a notice.
+  core-js: false
   esbuild: true
   sharp: true
 # Keep the WASM runtime compatible with Astro's emnapi 1.x bridge.

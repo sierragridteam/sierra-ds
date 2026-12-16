@@ -1,0 +1,32 @@
+---
+/**
+ * Test page for Analytics.astro and lib/analytics (tests/browser/analytics.spec.ts).
+ * The key is a placeholder and events go to this origin's /ingest, which the
+ * test intercepts: nothing reaches PostHog.
+ */
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import Analytics from "@sierragridteam/design-system/components/Analytics.astro";
+---
+
+<BaseLayout title="Analytics" description="Analytics and the cookie question">
+  <main class="page">
+    <h1>Analytics</h1>
+    <p><a href="/compat/analytics/?token_hash=secret&view=list#access_token=secret">Reload with a credential in the address</a></p>
+    <p><button class="btn btn--outline btn--sm" type="button" id="sign-in">Sign in</button>
+      <button class="btn btn--outline btn--sm" type="button" id="sign-out">Sign out</button>
+      <button class="btn btn--outline btn--sm" type="button" id="fail">Throw</button></p>
+    <p><button class="btn btn--ghost btn--sm" type="button" data-analytics-consent hidden>Cookies</button></p>
+  </main>
+  <Analytics key="phc_demo" site="demo" hosts={["127.0.0.1", "localhost"]} apiHost="/ingest" countAutomated />
+</BaseLayout>
+
+<script>
+  import { identify, resetIdentity } from "@sierragridteam/design-system/lib/analytics";
+  document.getElementById("sign-in")?.addEventListener("click", () => identify("member-1", { role: "member" }));
+  document.getElementById("sign-out")?.addEventListener("click", () => resetIdentity());
+  document.getElementById("fail")?.addEventListener("click", () => {
+    setTimeout(() => {
+      throw new Error("demo failure");
+    });
+  });
+</script>

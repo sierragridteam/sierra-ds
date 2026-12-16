@@ -1,0 +1,142 @@
+---
+/**
+ * Analytics — place once in the page shell, inside <body>. Starts visit
+ * counting and error reports (lib/analytics) and asks the reader whether
+ * cookies may be used.
+ *
+ * Renders nothing without a `key`, and does nothing on a host that is not in
+ * `hosts`, so development, previews and tests send nothing.
+ *
+ * The question shows until it is answered; the answer holds on every Sierra
+ * subdomain. To let a reader change it, put `data-analytics-consent` on a
+ * link or button (a "Cookies" entry in a footer or menu): a click opens the
+ * question again. Such a control is revealed only where analytics runs when
+ * it also carries `hidden`.
+ */
+import type { HTMLAttributes } from "astro/types";
+interface Props extends HTMLAttributes<"section"> {
+  /** The PostHog project key, e.g. import.meta.env.PUBLIC_POSTHOG_KEY. */
+  key: string | undefined;
+  /** The site's name on every event: "grid", "members". */
+  site: string;
+  /** Hostnames analytics runs on. */
+  hosts: readonly string[];
+  /** Record clicks and form submissions (default true). */
+  autocapture?: boolean;
+  /** Strip the whole query and fragment from recorded addresses. */
+  privateUrls?: boolean;
+  apiHost?: string;
+  /** Send events from automated browsers too (end-to-end tests). */
+  countAutomated?: boolean;
+  /** The question. Keep it to one line. */
+  message?: string;
+  class?: string;
+}
+const {
+  key,
+  site,
+  hosts,
+  autocapture = true,
+  privateUrls = false,
+  apiHost,
+  countAutomated = false,
+  message = "Allow cookies, so we can tell a return visit from a new one?",
+  class: cls,
+  ...rest
+} = Astro.props;
+const options = { key, site, hosts, autocapture, privateUrls, apiHost, countAutomated };
+---
+
+{
+  key && (
+    <sierra-analytics data-options={JSON.stringify(options)}>
+      <section
+        class:list={["consent", cls]}
+        aria-label="Cookies"
+        hidden
+        {...rest}
+      >
+        <p class="consent__text">{message}</p>
+        <div class="consent__actions">
+          <button class="btn btn--primary btn--sm" type="button" data-consent="allow">
+            Allow
+          </button>
+          <button class="btn btn--outline btn--sm" type="button" data-consent="decline">
+            No cookies
+          </button>
+        </div>
+      </section>
+    </sierra-analytics>
+  )
+}
+
+<script>
+  import {
+    CONSENT_OPEN_EVENT,
+    getConsent,
+    openConsent,
+    setConsent,
+    startAnalytics,
+    type AnalyticsOptions,
+  } from "../lib/analytics";
+
+  class SierraAnalytics extends HTMLElement {
+    cleanup?: AbortController;
+    connectedCallback() {
+      this.cleanup?.abort();
+      this.cleanup = new AbortController();
+      const { signal } = this.cleanup;
+      const panel = this.querySelector<HTMLElement>(".consent");
+      if (!panel) return;
+      startAnalytics(
+        JSON.parse(this.dataset.options ?? "{}") as AnalyticsOptions,
+      );
+
+      const show = (focus: boolean) => {
+        panel.hidden = false;
+        if (focus) panel.querySelector<HTMLElement>("button")?.focus();
+      };
+      panel.addEventListener(
+        "click",
+        (event) => {
+          const choice = (event.target as Element).closest<HTMLElement>(
+            "[data-consent]",
+          )?.dataset.consent;
+          if (!choice) return;
+          setConsent(choice === "allow");
+          panel.hidden = true;
+        },
+        { signal },
+      );
+      document.addEventListener(CONSENT_OPEN_EVENT, () => show(true), {
+        signal,
+      });
+      document.addEventListener(
+        "click",
+        (event) => {
+          const opener = (event.target as Element).closest?.(
+            "[data-analytics-consent]",
+          );
+          if (!opener) return;
+          event.preventDefault();
+          openConsent();
+        },
+        { signal },
+      );
+
+      void getConsent().then((consent) => {
+        if (signal.aborted || consent === "off") return;
+        for (const opener of document.querySelectorAll<HTMLElement>(
+          "[data-analytics-consent][hidden]",
+        ))
+          opener.hidden = false;
+        if (consent === "pending") show(false);
+      });
+    }
+    disconnectedCallback() {
+      this.cleanup?.abort();
+    }
+  }
+  if (!customElements.get("sierra-analytics"))
+    customElements.define("sierra-analytics", SierraAnalytics);
+</script>

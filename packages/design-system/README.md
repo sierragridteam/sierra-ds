@@ -302,6 +302,46 @@ Put page content in `.main > .main__inner`: it starts beside the sidebar.
 empty band between navigation and content. Plain `p`/`span` text in
 `.sidebar__footer` is styled as a caption.
 
+## Analytics and the cookie question
+
+One PostHog project covers every Sierra site. Place `Analytics` once in the
+shell's `<body>`:
+
+```astro
+---
+import Analytics from '@sierragridteam/design-system/components/Analytics.astro';
+---
+<Analytics key={import.meta.env.PUBLIC_POSTHOG_KEY} site="grid" hosts={['grid.sierragridteam.org']} />
+```
+
+- Without a key it renders nothing, and on a host that is not in `hosts` it
+  sends nothing: development, previews and tests stay out of the counts.
+  Events from automated browsers are dropped as well; an end-to-end test that
+  needs them passes `countAutomated` (and its own `apiHost` to intercept).
+- Every event carries `site`, beside PostHog's `$host`. Page views (also after
+  a ClientRouter navigation), clicks and uncaught errors are recorded;
+  `autocapture={false}` leaves clicks out where pages hold private data.
+- The reader is asked once whether cookies may be used. Until they allow
+  them, and when they decline, visits are counted with nothing stored on the
+  device (PostHog's cookieless mode: enable it in the project's settings, or
+  those visits are discarded). The answer is the `sierra_analytics_consent`
+  cookie on the parent domain, so it holds on every subdomain.
+- Give readers a way back to the question: `<button type="button"
+  data-analytics-consent hidden>Cookies</button>` in a footer or menu. It is
+  revealed only where analytics runs.
+- Credentials (`token_hash`, `code`, `access_token`, `email` and the like) are
+  removed from every recorded address. `privateUrls` removes the whole query
+  and fragment.
+- The PostHog library is bundled in its own chunk and loaded on demand. No
+  script comes from another origin. With a `connect-src` policy, allow
+  `https://us.i.posthog.com`.
+
+`lib/analytics` has the rest: `identify(id, properties)` after sign-in (it
+takes effect only once cookies are allowed) and `resetIdentity()` at sign-out,
+`capture(name, properties)`, `captureError(error)` for an error the page
+caught itself, and `getConsent()`, `setConsent(allow)`, `openConsent()` with
+`startAnalytics(options)` for a site that draws the question in its own design.
+
 ## Times
 
 Show times on a 24-hour Pacific clock with the zone: `formatTimestamp(t)` →
