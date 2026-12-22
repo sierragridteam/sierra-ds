@@ -1,0 +1,45 @@
+---
+/**
+ * Test page for Analytics.astro and lib/analytics (tests/browser/analytics.spec.ts).
+ * The key is a placeholder and events go to this origin's /ingest, which the
+ * test intercepts: nothing reaches PostHog. `?off=key` renders it without a
+ * key and `?off=host` on a host that is not listed (read in the browser: the
+ * demo is static).
+ */
+import { ClientRouter } from "astro:transitions";
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import Analytics from "@sierragridteam/design-system/components/Analytics.astro";
+---
+
+<BaseLayout title="Analytics" description="Analytics and the cookie question">
+  <ClientRouter slot="head" />
+  <main class="page">
+    <h1>Analytics</h1>
+    <p><a id="next" href="/compat/analytics-next/?token_hash=secret&view=list#access_token=secret">Next page, with a credential in the address</a></p>
+    <p><button class="btn btn--outline btn--sm" type="button" id="sign-in">Sign in</button>
+      <button class="btn btn--outline btn--sm" type="button" id="sign-out">Sign out</button>
+      <button class="btn btn--outline btn--sm" type="button" id="fail">Throw</button>
+      <button class="btn btn--outline btn--sm" type="button" id="reject">Reject</button>
+      <button class="btn btn--outline btn--sm" type="button" id="mark">Mark</button></p>
+    <p><button class="btn btn--ghost btn--sm" type="button" data-analytics-consent hidden>Cookies</button></p>
+  </main>
+  <Analytics key="phc_demo" site="demo" hosts={["127.0.0.1", "localhost", "grid.test"]} apiHost="/ingest" countAutomated />
+</BaseLayout>
+
+<script>
+  import { capture, identify, resetIdentity } from "@sierragridteam/design-system/lib/analytics";
+  // A member's page names them as it loads, before or after analytics starts.
+  if (new URLSearchParams(location.search).has("member")) identify("member-1", { role: "member" });
+  document.addEventListener("click", (event) => {
+    const id = (event.target as Element).closest("button")?.id;
+    if (id === "sign-in") identify("member-1", { role: "member" });
+    if (id === "sign-out") void resetIdentity().then(() => document.body.setAttribute("data-signed-out", ""));
+    if (id === "mark") capture("mark");
+    if (id === "fail")
+      setTimeout(() => {
+        throw new Error("demo failure");
+      });
+    if (id === "reject")
+      void Promise.reject(new Error("fetch failed for https://m.example/auth/confirm?token_hash=secret"));
+  });
+</script>

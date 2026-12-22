@@ -2,11 +2,17 @@ packages:
   - 'packages/*'
   - 'demo-site'
 allowBuilds:
+  # posthog-js depends on core-js, whose install script only prints a notice.
+  core-js: false
   esbuild: true
   sharp: true
 # Keep the WASM runtime compatible with Astro's emnapi 1.x bridge.
 overrides:
   '@emnapi/runtime': 1.11.3
+  # Security fixes (Dependabot): vite's dev server RCE, css-what's parser.
+  # svgo 4.1 still asks for css-what ^7; 8 only drops CommonJS.
+  'vite@>=8.0.0 <8.3.7': 8.3.7
+  'css-what@<8.1.0': ^8.1.0
 
 # Resolve the current stable releases; the committed lockfile fixes exact versions.
 minimumReleaseAge: 0

@@ -36,6 +36,50 @@
 - The heatmap's legend goes to a second line where its two ends and the
   ramp do not fit on one (before, it ran past the panel), and on a phone the
   ramp keeps at least 3rem.
+- `heatmap()` cells can open what is behind them: give a column (`columns[].href`)
+  or a cell (`rows[].hrefs`) a link. The strip is then one tab stop with arrow
+  keys, not one per cell. `rows[].off` marks the hours nothing could have been
+  recorded ("not listening"), drawn apart from an hour that simply has no
+  reading, and named in the legend. `rows[].group` heads a run of rows, and
+  `selected` outlines the open cell. A heatmap without links is unchanged.
+- `recordLayout()` and `recordSection()`: one order for the page or pane of one
+  thing (a report, a packet, a radio): header, facts, lead picture, main and
+  aside, raw detail folded last. They replace each app's own section cards.
+- `feedItem()` takes `dense` for lists that are scanned: `time` leads the row
+  and `trailing` ends it. `title` takes content as well as text.
+- `.dashboard__stack`: short panels stacked beside a tall one, in place of a
+  stretched panel with an empty lower half.
+
+## 0.10.0
+
+- **To migrate:** the package now depends on `posthog-js`, which brings in
+  `core-js` and its install script (it only prints a notice). pnpm stops a
+  frozen install on a build script nobody has decided about, so add
+  `core-js: false` under `allowBuilds` in the site's `pnpm-workspace.yaml`
+  when taking this version, whether or not the site uses analytics.
+- `Analytics.astro` and `lib/analytics`: visit counting and error reports
+  through PostHog, the same on every Sierra site so one PostHog project
+  covers them, each event carrying the site's name in `site`. Place
+  `<Analytics key={import.meta.env.PUBLIC_POSTHOG_KEY} site="grid"
+  hosts={["grid.sierragridteam.org"]} />` once in the shell's `<body>`. It
+  renders no question without a key and loads nothing on a host that is
+  not listed. It asks the reader once whether cookies may be used: until they
+  allow them, and when they decline, visits are counted and nothing is kept
+  on the device but the answer (the `sierra_analytics_consent` cookie and
+  the time of a refusal beside it). The answer is on the parent domain, so
+  it holds on every subdomain. A link or button with
+  `data-analytics-consent` asks again. `identify()` names a signed-in person
+  once cookies are allowed and `resetIdentity()` forgets them; `capture()`
+  and `captureError()` record an event and a caught error. Credentials
+  and email addresses are removed from what is sent and from what PostHog
+  keeps in the browser: a `name=value` whose name reads as a secret loses its value
+  in any address or text, and passwords in an address, signed tokens and
+  email addresses go wherever they are (`privateUrls` removes the whole
+  query and fragment of an address and turns click recording off). The package README says what this does not
+  catch. `posthog-js` is bundled into its own chunk and loaded on
+  demand; no script comes from another origin, so a script policy of
+  `'self'` holds. A site with a `connect-src` policy adds
+  `https://us.i.posthog.com`.
 
 ## 0.9.13
 

@@ -86,6 +86,8 @@ full reference):
    and time, and a `closeLink()` in `actions` (not a "Back to results" link).
    Its fields go in `PropertyList` (not boxed metrics); its history in `DataDiff`s
    labelled "Update 3 · Mon 9 Nov, 09:59 PT" with `count: false`.
+   `recordLayout()` puts them in the one order every record keeps: header,
+   facts, lead picture, main and aside, raw detail last.
 7. **Space with the system.** `.stack` between sections, `.columns` for side by
    side. Panel bodies and the banner aside space their blocks (`p`, lists,
    `.field`, `.callout`, `section`, `figure`, `table`, `form`) even inside your
@@ -110,6 +112,8 @@ Do not:
 | Panel / card | `Card` (`variant="panel"`) | `card()` |
 | Feed of reports | `FeedItem` in `.feed` | `feedItem()` (`onSelect` for list-and-detail) |
 | Selected record (detail pane) | `RecordHeader` (`actions` slot) | `recordHeader()`, `closeLink()` |
+| The page or pane of one thing | — | `recordLayout()` with `recordSection()` blocks |
+| A list that is scanned (packets, messages) | — | `feedItem({ dense: true, time, trailing })` |
 | Status | `Badge` (ok, elevated, alarm, muted, deep) | `badge()` |
 | Notice | `Callout` (orange = risk only) | `callout()` |
 | Buttons | `Button` | `button()`/`iconButton()` in `lib/controls`, or `.btn` classes |
@@ -120,7 +124,7 @@ Do not:
 | Dropdown | `Select` + `Field` | `createSelect()` |
 | Form fields | `Field`, `.input`, `.textarea` | `field()`, `input()` in `lib/controls` |
 | Tables | `.table` (`.table--cards` on phones), `DataTable`, `DataRow`, `ValueTable` | classes |
-| Fleet patterns over time | — | `heatmap()` (rows × hourly columns, `lowColor` for a diverging ramp) inside a `.dashboard` panel grid |
+| Fleet patterns over time | — | `heatmap()` (rows × hourly columns, `lowColor` for a diverging ramp; `href`s open a cell, `off` is "not listening") inside a `.dashboard` panel grid; `.dashboard__stack` for short panels beside a tall one |
 | Several measurements at once (sidebar) | — | `trendList()`: label, latest value, detail and a sparkline per row; one row on wide containers |
 | Numbers | `.stats` of `Stat` (`href` + `actionLabel`: arrow at top right, whole tile links), `MetricGrid`, `Sparkline` | `stat()`, `metricGrid()`, `sparkline()` |
 | Record details | `PropertyList` (label/value rows; `identifiers` for hashes/keys) | `propertyList()`, `identifierPills()` |
@@ -301,6 +305,83 @@ Put page content in `.main > .main__inner`: it starts beside the sidebar.
 `--narrow` forms. Do not centre your own column: on wide screens that opens an
 empty band between navigation and content. Plain `p`/`span` text in
 `.sidebar__footer` is styled as a caption.
+
+## Analytics and the cookie question
+
+One PostHog project covers every Sierra site. Place `Analytics` once in the
+shell's `<body>`:
+
+```astro
+---
+import Analytics from '@sierragridteam/design-system/components/Analytics.astro';
+---
+<Analytics key={import.meta.env.PUBLIC_POSTHOG_KEY} site="grid" hosts={['grid.sierragridteam.org']} />
+```
+
+- Without a key it renders no question, and on a host that is not in `hosts`
+  it loads and sends nothing: development, previews and tests stay out of the
+  counts.
+  Events from automated browsers are dropped as well; an end-to-end test that
+  needs them passes `countAutomated` (and its own `apiHost` to intercept).
+- Every event carries `site`, beside PostHog's `$host`. Page views (also after
+  a ClientRouter navigation), clicks and uncaught errors are recorded;
+  `autocapture={false}` leaves clicks out where pages hold private data.
+- The reader is asked once whether cookies may be used. Until they allow
+  them, and when they decline, visits are counted and nothing is kept on the
+  device but the answer (PostHog's cookieless mode: enable it in the
+  project's settings, or those visits are discarded). The answer is the
+  `sierra_analytics_consent` cookie, with the time of a refusal beside it, on
+  the parent domain, so it holds on every subdomain. PostHog tests whether
+  storage works with entries it removes at once.
+- Give readers a way back to the question: `<button type="button"
+  data-analytics-consent hidden>Cookies</button>` in a footer or menu. It is
+  revealed only where analytics runs.
+- Credentials and email addresses are removed from what is sent and from
+  what PostHog keeps in the browser (the address and referrer a visit began
+  with). Wherever `name=value` appears with a name that reads as a secret
+  (it contains `token`, `code`, `key`, `hash`, `auth`, `session`, `passw`,
+  `email` and the like), the value goes and the name stays: in a page
+  address, a link or form target in a click, a nested `next=` address, a
+  cookie header or an error message, and likewise `"name":"value"` in quoted
+  JSON. A `user:password@` part, a signed token (JWT) and an email address go
+  wherever they appear, leaving `<removed>`. A value that is not quoted ends at
+  `&` or white space: exact for an address, and too much rather than too
+  little anywhere else (the rest of a line of JSON or markup goes with it). A
+  click's path is read attribute by attribute, and an attribute named like a
+  secret (`data-token`) is sent empty. `privateUrls` also removes the whole query and
+  fragment of an address (the text when it is one, and absolute addresses
+  inside other text), and turns click recording off unless `autocapture` says
+  otherwise.
+
+  This is a filter for the shapes credentials usually take, not a guarantee.
+  It does not read prose: a secret that is a path segment, has no `name=`
+  before it (`Authorization: Bearer …`, `token = …`), holds a space, is
+  anything but a quoted string in JSON (`"otp":123456`, `"tokens":["…"]`) or sits in a `user:password@` that is itself
+  percent-encoded is sent as it is. Keep credentials out of addresses, markup
+  and error messages; a page that receives one in its address should drop it
+  (`history.replaceState`) before it does anything else.
+- Clicks inside the question itself are not recorded; the answer is
+  (PostHog's `$opt_in`).
+- The PostHog library is bundled in its own chunk and loaded on demand. No
+  script comes from another origin. With a `connect-src` policy, allow
+  `https://us.i.posthog.com`.
+- `posthog-js` brings in `core-js`, whose install script only prints a
+  notice: add `core-js: false` under `allowBuilds` in `pnpm-workspace.yaml`.
+
+`lib/analytics` has the rest. `identify(id, properties)` after sign-in names
+the person once cookies are allowed; without them the visit stays anonymous.
+The id must be opaque (the account's uuid), never an email address: PostHog's
+ids are the one thing kept and sent exactly as given.
+`resetIdentity()` at sign-out returns a promise: wait for it before leaving
+the page, because the identity is in a cookie every Sierra site shares (a
+member who allowed cookies is the same person on each of them). It settles
+within two seconds whatever happens, and at once where analytics is off.
+`capture(name, properties)` records an event and `captureError(error)` an
+error the page caught itself. A site that draws the question in its own
+design calls `startAnalytics(options)`, then `getConsent()`,
+`setConsent(allow)` and `openConsent()`. All of these may be called before
+`startAnalytics`; they take effect once it has run, so a page must run it
+(`Analytics` does) or they wait for good.
 
 ## Times
 

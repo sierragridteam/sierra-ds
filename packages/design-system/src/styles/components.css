@@ -693,6 +693,35 @@
   background: var(--brand-green-tint);
 }
 
+/* A dense row: time, what it is, one figure. For lists that are scanned rather than read. */
+.feed-item--dense {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+}
+.feed-item--dense .feed-item__main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.feed-item--dense .feed-item__title {
+  font-size: var(--fs-ui);
+}
+.feed-item--dense :is(.feed-item__place, .feed-item__meta) {
+  font-size: var(--fs-small);
+}
+.feed-item__time,
+.feed-item__trailing {
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.feed-item__trailing {
+  text-align: right;
+}
+
 /* Summary banner: the headline block on an overview. In the light theme it is a
    soft sage ground with ordinary ink (a dark band there outweighed the page);
    in the dark theme it is the deep ground, where that reads as a lift, not a block. */
@@ -2198,6 +2227,46 @@ a.stat:hover {
 }
 
 /* ------------------------------------------------------------------------ */
+/* Cookie question (Analytics.astro)                                         */
+/* ------------------------------------------------------------------------ */
+/* Bottom centre: clear of a sidebar's footer (sign out, theme) on the left and
+   of the toasts on the right. */
+.consent {
+  position: fixed;
+  left: 50%;
+  bottom: var(--space-4);
+  transform: translateX(-50%);
+  z-index: var(--z-toast);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+  width: max-content;
+  max-width: min(460px, calc(100vw - 2 * var(--space-4)));
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface-raised);
+  color: var(--ink-body);
+  border: var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-popover);
+  font-size: var(--fs-ui);
+}
+
+.consent[hidden] {
+  display: none;
+}
+
+.consent__text {
+  flex: 1 1 14rem;
+  margin: 0;
+}
+
+.consent__actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+/* ------------------------------------------------------------------------ */
 /* Avatar / user chip                                                        */
 /* ------------------------------------------------------------------------ */
 .avatar {
@@ -3336,6 +3405,70 @@ sierra-sparkline { display: inline-block; vertical-align: middle; line-height: 0
   font-size: var(--fs-small);
 }
 
+/* A record: the page or pane of one thing, in one order (recordLayout()).
+   Its columns answer to its own width, not the window's. */
+.record {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  min-width: 0;
+  container: record / inline-size;
+}
+.record > * {
+  margin: 0;
+  min-width: 0;
+}
+.record__lead,
+.record__main,
+.record__aside,
+.record__raw {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  align-content: start;
+  min-width: 0;
+}
+.record__columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+@container record (min-width: 44rem) {
+  .record__columns--both {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  }
+}
+.record-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4) var(--space-5);
+}
+.record-section > * {
+  margin: 0;
+}
+.record-section__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+}
+.record-section__title {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: var(--fs-ui);
+  font-weight: var(--fw-semibold);
+}
+.record-section__note {
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+}
+.record-section__actions {
+  margin-left: auto;
+}
+
 /* Identifier pills: hashes and keys, abbreviated, full value on hover. */
 .ds-id-pills {
   display: flex;
@@ -3791,6 +3924,44 @@ sierra-sparkline { display: inline-block; vertical-align: middle; line-height: 0
   background: repeating-linear-gradient(135deg, var(--line) 0 2px, transparent 2px 5px);
   opacity: 0.6;
 }
+/* Nothing could have been recorded: flat and quiet, unlike the hatch of a missing reading. */
+.ds-heatmap__cell.is-off {
+  background: color-mix(in srgb, var(--ink-muted) 22%, transparent);
+}
+a.ds-heatmap__cell:hover {
+  outline: 2px solid var(--ink-strong);
+  outline-offset: -1px;
+  opacity: 1;
+}
+a.ds-heatmap__cell:focus-visible,
+.ds-heatmap__cell.is-selected {
+  position: relative;
+  z-index: 1;
+  outline: 2px solid var(--ink-strong);
+  outline-offset: 0;
+  opacity: 1;
+}
+.ds-heatmap__group {
+  margin-top: var(--space-2);
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-semibold);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+.ds-heatmap__group:first-child {
+  margin-top: 0;
+}
+.ds-heatmap__key {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-right: auto;
+}
+.ds-heatmap__key .ds-heatmap__cell {
+  width: 1rem;
+  height: 0.75rem;
+}
 .ds-heatmap__ticks {
   height: 1.1rem;
   /* Nothing under the strip is drawn past its ends. */
@@ -3918,6 +4089,21 @@ sierra-sparkline { display: inline-block; vertical-align: middle; line-height: 0
   --card-inset: var(--space-4);
 }
 .dashboard > .card--panel .card__title {
+  font-family: var(--font-ui);
+  font-size: var(--fs-ui);
+  font-weight: var(--fw-semibold);
+}
+/* Short panels stacked beside a tall one: each its own height, no empty box. */
+.dashboard__stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  align-content: start;
+}
+.dashboard__stack > .card--panel {
+  --card-inset: var(--space-4);
+}
+.dashboard__stack > .card--panel .card__title {
   font-family: var(--font-ui);
   font-size: var(--fs-ui);
   font-weight: var(--fw-semibold);

@@ -73,7 +73,14 @@ export function moreLink(href: string, text: Content) {
 }
 
 export interface FeedItemProps {
-  title: string;
+  title: Content;
+  /** A row in a list that is scanned (packets, messages): one or two lines, `time` leading and `trailing` at the end. */
+  dense?: boolean;
+  /** Dense rows: the short time that leads the row, e.g. "14:33:09"; `timeAt` is its instant. */
+  time?: string;
+  timeAt?: string;
+  /** Dense rows: the one figure or label that ends the row. */
+  trailing?: Content;
   href?: string;
   severity?: { tone: "alarm" | "elevated" | "ok" | "muted"; label: string };
   tags?: string[];
@@ -116,6 +123,16 @@ const selectOnPlainClick = (onSelect: () => void) => (event: MouseEvent) => {
 };
 
 export function feedItem(p: FeedItemProps, extra: Content = nothing) {
+  if (p.dense)
+    return html`<article class=${classMap({ "feed-item": true, "feed-item--dense": true, "feed-item--link": !!p.href, "is-selected": !!p.selected })} aria-current=${ifDefined(p.selected && !p.href ? "true" : undefined)}>
+      ${p.time ? html`<time class="feed-item__time" datetime=${ifDefined(p.timeAt)}>${p.time}</time>` : nothing}
+      <div class="feed-item__main">
+        ${heading(p.level ?? 3, "feed-item__title", p.href ? html`<a href=${p.href} aria-current=${ifDefined(p.selected ? "true" : undefined)} @click=${p.onSelect ? selectOnPlainClick(p.onSelect) : nothing}>${p.title}</a>` : p.title)}
+        ${p.place ? html`<p class="feed-item__place">${p.place}</p>` : nothing}
+        ${extra}
+      </div>
+      ${p.trailing ? html`<span class="feed-item__trailing">${p.trailing}</span>` : nothing}
+    </article>`;
   // aria-current goes on the focusable link, where screen readers announce it.
   return html`<article class=${classMap({ "feed-item": true, "feed-item--lead": !!p.lead, "feed-item--link": !!p.href, "is-selected": !!p.selected })} aria-current=${ifDefined(p.selected && !p.href ? "true" : undefined)}>
     <div class="feed-item__top">
@@ -420,6 +437,66 @@ export function closeLink(href: string, { label = "Close", onClose }: { label?: 
   return html`<a class="btn btn--ghost btn--sm btn--icon" href=${href} aria-label=${label} title=${label} @click=${onClose ? selectOnPlainClick(onClose) : nothing}>${icon("x")}</a>`;
 }
 
+export interface RecordSectionProps {
+  title: string;
+  /** Default 3: a section of a selected record. Use 2 on a page of its own. */
+  level?: 2 | 3;
+  /** A short figure or period beside the title. */
+  note?: Content;
+  actions?: Content;
+  id?: string;
+  class?: string;
+}
+/** One titled block of a record: its path, its neighbours, its original text. */
+export function recordSection(p: RecordSectionProps, body: Content) {
+  return html`<section id=${ifDefined(p.id)} class=${`card record-section${p.class ? ` ${p.class}` : ""}`}>
+    <div class="record-section__head">
+      ${heading(p.level ?? 3, "record-section__title", p.title)}
+      ${p.note ? html`<span class="record-section__note">${p.note}</span>` : nothing}
+      ${p.actions ? html`<div class="record-section__actions">${p.actions}</div>` : nothing}
+    </div>
+    ${body}
+  </section>`;
+}
+export interface RecordLayoutProps {
+  /** `recordHeader()`: what it is and what state it is in. */
+  header: Content;
+  /** A notice about the whole record: an old revision, a source that is down. */
+  notice?: Content;
+  /** `stat()` tiles: the few figures that answer "is this normal". */
+  facts?: Content;
+  /** The one picture that explains this kind of record, full width: a path, a week, a map. */
+  lead?: Content;
+  main?: Content;
+  /** Beside `main` when the record has the width. */
+  aside?: Content;
+  asideLabel?: string;
+  /** Everything only some readers want (raw fields, revisions, how to read it): folded or last. */
+  raw?: Content;
+  class?: string;
+}
+/**
+ * The page or pane of one thing, always in this order: header, notice, facts,
+ * lead, main and aside, raw. The columns follow the record's own width, so it
+ * reads the same in a detail pane and on a page of its own.
+ */
+export function recordLayout(p: RecordLayoutProps) {
+  const both = !!p.main && !!p.aside;
+  return html`<div class=${`record${p.class ? ` ${p.class}` : ""}`}>
+    ${p.header}
+    ${p.notice ?? nothing}
+    ${p.facts ? html`<div class="stats stats--compact record__facts">${p.facts}</div>` : nothing}
+    ${p.lead ? html`<div class="record__lead">${p.lead}</div>` : nothing}
+    ${p.main || p.aside
+      ? html`<div class=${`record__columns${both ? " record__columns--both" : ""}`}>
+          ${p.main ? html`<div class="record__main">${p.main}</div>` : nothing}
+          ${p.aside ? html`<aside class="record__aside" aria-label=${ifDefined(p.asideLabel)}>${p.aside}</aside>` : nothing}
+        </div>`
+      : nothing}
+    ${p.raw ? html`<div class="record__raw">${p.raw}</div>` : nothing}
+  </div>`;
+}
+
 export interface MessageSignProps {
   /** Where the sign is, e.g. "EB 4 W/O MURPHYS". */
   location: string;
@@ -585,8 +662,25 @@ export interface HeatmapProps {
    * left out, then every fourth, counted from the first; one with no room before
    * the end of the strip is left out too.
    */
-  columns: { label: string; tick?: string }[];
-  rows: { label: string; href?: string; values: (number | null)[]; note?: string }[];
+  columns: { label: string; tick?: string; href?: string }[];
+  rows: {
+    label: string;
+    href?: string;
+    values: (number | null)[];
+    note?: string;
+    /** Heads this row and those after it with the same group, e.g. "Gateways". */
+    group?: string;
+    /** Where each cell leads; a cell without one takes its column's `href`. */
+    hrefs?: (string | undefined)[];
+    /** True where nothing could have been recorded (a radio that was off): drawn and named apart from "no reading". */
+    off?: boolean[];
+  }[];
+  /** What an `off` cell is called, in its title and the legend. */
+  offLabel?: string;
+  /** What a cell with no value is called. Default "no reading". */
+  emptyLabel?: string;
+  /** The open cell, outlined: row and column index. */
+  selected?: { row: number; column: number };
   unit?: string;
   decimals?: number;
   /** Colour range; defaults to the data's min and max. */
@@ -600,12 +694,36 @@ export interface HeatmapProps {
   legend?: [string, string];
 }
 type ChartColor = SparklineOptions["color"];
+/** Arrow keys between the linked cells of a heatmap, stepping over cells that lead nowhere. */
+function moveInHeatmap(event: KeyboardEvent) {
+  const step = ({ ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] } as Record<string, [number, number]>)[event.key];
+  const from = (event.target as HTMLElement).closest<HTMLElement>("a.ds-heatmap__cell");
+  if (!step || !from) return;
+  event.preventDefault();
+  const grid = event.currentTarget as HTMLElement, rows = grid.querySelectorAll(".ds-heatmap__row").length;
+  let row = Number(from.dataset.row), column = Number(from.dataset.column);
+  for (let n = 0; n < 1000; n++) {
+    row += step[0]; column += step[1];
+    if (row < 0 || column < 0 || row >= rows || column >= 1000) return;
+    const next = grid.querySelector<HTMLElement>(`a[data-row="${row}"][data-column="${column}"]`);
+    if (!next) continue;
+    from.tabIndex = -1; next.tabIndex = 0; next.focus();
+    return;
+  }
+}
 /**
  * A rows × time grid coloured by value: one row per entity (node, sensor), one
  * column per time bucket. Spots patterns across a fleet (all nodes dipping at
  * night, one row out of step). Empty cells are missing data, never zero.
  */
 export function heatmap(p: HeatmapProps) {
+  const offLabel = p.offLabel ?? "not recorded", emptyLabel = p.emptyLabel ?? "no reading";
+  const linkOf = (row: HeatmapProps["rows"][number], i: number) => row.hrefs?.[i] ?? (row.hrefs ? undefined : p.columns[i]?.href);
+  // One tab stop for the whole strip: the open cell, else the last cell that leads somewhere (the newest hour of the first such row).
+  let stop = "";
+  p.rows.forEach((row, r) => { if (!stop) for (let i = row.values.length - 1; i >= 0; i--) if (linkOf(row, i)) { stop = `${r}:${i}`; break; } });
+  const linked = !!stop;
+  if (p.selected && p.rows[p.selected.row] && linkOf(p.rows[p.selected.row], p.selected.column)) stop = `${p.selected.row}:${p.selected.column}`;
   // Default range: 5th to 95th percentile, so one spike does not wash out the rest.
   const values = p.rows.flatMap((r) => r.values.filter((v): v is number => v !== null && Number.isFinite(v))).sort((a, b) => a - b);
   const pct = (q: number) => values[Math.min(values.length - 1, Math.max(0, Math.round(q * (values.length - 1))))];
@@ -629,17 +747,23 @@ export function heatmap(p: HeatmapProps) {
     return [i, { from: n ? texted[n - step] : i, to: (n && texted[n + step]) || p.columns.length }];
   }));
   return html`<figure class="ds-heatmap" style=${`--heat: ${color}; --heat-low: ${low}; --cols: ${p.columns.length}`}>
-    <div class="ds-heatmap__grid" role="img" aria-label=${`${p.label}. ${p.summary}`}>
-      ${p.rows.map(
-        (row) => html`<div class="ds-heatmap__row">
+    <div class="ds-heatmap__grid" role=${linked ? "group" : "img"} aria-label=${`${p.label}. ${p.summary}${linked ? " Arrow keys move between cells." : ""}`} @keydown=${linked ? moveInHeatmap : nothing}>
+      ${p.rows.map((row, r) => {
+        const head = row.group && row.group !== p.rows[r - 1]?.group ? html`<div class="ds-heatmap__group">${row.group}</div>` : nothing;
+        return html`${head}<div class="ds-heatmap__row">
           <span class="ds-heatmap__label" title=${row.label}>${row.href ? html`<a href=${row.href}>${row.label}</a>` : row.label}${row.note ? html`<span class="ds-heatmap__note">${row.note}</span>` : nothing}</span>
-          ${row.values.map((v, i) =>
-            v === null || !Number.isFinite(v)
-              ? html`<span class="ds-heatmap__cell is-empty" title=${`${row.label} · ${p.columns[i]?.label ?? ""}: no reading`}></span>`
-              : html`<span class="ds-heatmap__cell" style=${`--v: ${Math.max(0, Math.min(1, (v - min) / span)).toFixed(3)}`} title=${`${row.label} · ${p.columns[i]?.label ?? ""}: ${v.toFixed(digits)}${unit}`}></span>`,
-          )}
-        </div>`,
-      )}
+          ${row.values.map((v, i) => {
+            const empty = v === null || !Number.isFinite(v), off = empty && !!row.off?.[i];
+            const title = `${row.label} · ${p.columns[i]?.label ?? ""}: ${empty ? (off ? offLabel : emptyLabel) : `${v.toFixed(digits)}${unit}`}`;
+            const cls = classMap({ "ds-heatmap__cell": true, "is-empty": empty && !off, "is-off": off, "is-selected": p.selected?.row === r && p.selected.column === i });
+            const style = empty ? nothing : `--v: ${Math.max(0, Math.min(1, (v - min) / span)).toFixed(3)}`;
+            const href = linkOf(row, i);
+            return href
+              ? html`<a class=${cls} style=${style} href=${href} title=${title} aria-label=${title} data-row=${r} data-column=${i} tabindex=${stop === `${r}:${i}` ? "0" : "-1"} aria-current=${ifDefined(p.selected?.row === r && p.selected.column === i ? "true" : undefined)}></a>`
+              : html`<span class=${cls} style=${style} title=${title}></span>`;
+          })}
+        </div>`;
+      })}
       <div class="ds-heatmap__row ds-heatmap__ticks ds-heatmap__ticks--placed" aria-hidden="true"><span></span>${p.columns.map((c, i) => {
         const tick = ticks.get(i);
         return tick
@@ -647,7 +771,7 @@ export function heatmap(p: HeatmapProps) {
           : html`<span class="ds-heatmap__tick"></span>`;
       })}</div>
     </div>
-    <figcaption class="ds-heatmap__legend"><span>${p.legend?.[0] ?? "low"} ${min.toFixed(digits)}${unit}</span><span class="ds-heatmap__ramp" aria-hidden="true"></span><span>${max.toFixed(digits)}${unit} ${p.legend?.[1] ?? "high"}</span></figcaption>
+    <figcaption class="ds-heatmap__legend">${p.rows.some((row) => row.off?.some((o, i) => o && (row.values[i] === null || !Number.isFinite(row.values[i])))) ? html`<span class="ds-heatmap__key"><span class="ds-heatmap__cell is-off" aria-hidden="true"></span>${offLabel}</span>` : nothing}<span>${p.legend?.[0] ?? "low"} ${min.toFixed(digits)}${unit}</span><span class="ds-heatmap__ramp" aria-hidden="true"></span><span>${max.toFixed(digits)}${unit} ${p.legend?.[1] ?? "high"}</span></figcaption>
   </figure>`;
 }
 

@@ -1,0 +1,23 @@
+---
+/** A site built without a key (development, a preview): a sign-out must still finish. */
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import Analytics from "@sierragridteam/design-system/components/Analytics.astro";
+---
+
+<BaseLayout title="Analytics, no key" description="Analytics without a key">
+  <main class="page">
+    <h1>No key</h1>
+    <p><button class="btn btn--outline btn--sm" type="button" id="sign-out">Sign out</button>
+      <button class="btn btn--ghost btn--sm" type="button" data-analytics-consent hidden>Cookies</button></p>
+  </main>
+  <Analytics key={undefined} site="demo" hosts={["127.0.0.1"]} apiHost="/ingest" countAutomated />
+</BaseLayout>
+
+<script>
+  import { getConsent, identify, resetIdentity } from "@sierragridteam/design-system/lib/analytics";
+  identify("member-1");
+  document.getElementById("sign-out")?.addEventListener("click", async () => {
+    await resetIdentity();
+    document.body.dataset.signedOut = await getConsent();
+  });
+</script>
