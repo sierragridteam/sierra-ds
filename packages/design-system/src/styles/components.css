@@ -700,6 +700,9 @@
   gap: var(--space-1) var(--space-3);
   padding: var(--space-2) var(--space-3);
 }
+.feed-item--dense:not(:has(> .feed-item__time)) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
 .feed-item--dense .feed-item__main {
   display: grid;
   gap: 2px;
@@ -3428,6 +3431,13 @@ sierra-sparkline { display: inline-block; vertical-align: middle; line-height: 0
   align-content: start;
   min-width: 0;
 }
+/* Names, keys and warnings of any length wrap inside the record. */
+.record :is(code, .record-header__title) {
+  overflow-wrap: anywhere;
+}
+.record .badge {
+  white-space: normal;
+}
 .record__columns {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -3952,11 +3962,19 @@ a.ds-heatmap__cell:focus-visible,
 .ds-heatmap__group:first-child {
   margin-top: 0;
 }
+.ds-heatmap__cell.is-outside {
+  background: none;
+}
+.ds-heatmap__keys {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin-right: auto;
+}
 .ds-heatmap__key {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  margin-right: auto;
 }
 .ds-heatmap__key .ds-heatmap__cell {
   width: 1rem;

@@ -40,7 +40,8 @@
   or a cell (`rows[].hrefs`) a link. The strip is then one tab stop with arrow
   keys, not one per cell. `rows[].off` marks the hours nothing could have been
   recorded ("not listening"), drawn apart from an hour that simply has no
-  reading, and named in the legend. `rows[].group` heads a run of rows, and
+  reading, and named in the legend. A value of `undefined` is outside
+  the period (an hour still to come) and stays blank. `rows[].group` heads a run of rows, and
   `selected` outlines the open cell. A heatmap without links is unchanged.
 - `recordLayout()` and `recordSection()`: one order for the page or pane of one
   thing (a report, a packet, a radio): header, facts, lead picture, main and

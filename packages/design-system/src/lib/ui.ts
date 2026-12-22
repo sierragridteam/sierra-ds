@@ -84,7 +84,7 @@ export interface FeedItemProps {
   href?: string;
   severity?: { tone: "alarm" | "elevated" | "ok" | "muted"; label: string };
   tags?: string[];
-  place?: string;
+  place?: Content;
   when?: string;
   source?: string;
   /** e.g. "3h ago". */
@@ -666,7 +666,8 @@ export interface HeatmapProps {
   rows: {
     label: string;
     href?: string;
-    values: (number | null)[];
+    /** null is a missing reading; undefined is outside the period (an hour still to come) and stays blank. */
+    values: (number | null | undefined)[];
     note?: string;
     /** Heads this row and those after it with the same group, e.g. "Gateways". */
     group?: string;
@@ -717,6 +718,8 @@ function moveInHeatmap(event: KeyboardEvent) {
  * night, one row out of step). Empty cells are missing data, never zero.
  */
 export function heatmap(p: HeatmapProps) {
+  const isOff = (row: HeatmapProps["rows"][number], i: number) => row.values[i] === null && !!row.off?.[i];
+  const hasOff = p.rows.some((row) => row.values.some((_, i) => isOff(row, i))), hasGap = p.rows.some((row) => row.values.some((v, i) => v === null && !isOff(row, i)));
   const offLabel = p.offLabel ?? "not recorded", emptyLabel = p.emptyLabel ?? "no reading";
   const linkOf = (row: HeatmapProps["rows"][number], i: number) => row.hrefs?.[i] ?? (row.hrefs ? undefined : p.columns[i]?.href);
   // One tab stop for the whole strip: the open cell, else the last cell that leads somewhere (the newest hour of the first such row).
@@ -753,6 +756,7 @@ export function heatmap(p: HeatmapProps) {
         return html`${head}<div class="ds-heatmap__row">
           <span class="ds-heatmap__label" title=${row.label}>${row.href ? html`<a href=${row.href}>${row.label}</a>` : row.label}${row.note ? html`<span class="ds-heatmap__note">${row.note}</span>` : nothing}</span>
           ${row.values.map((v, i) => {
+            if (v === undefined) return html`<span class="ds-heatmap__cell is-outside"></span>`;
             const empty = v === null || !Number.isFinite(v), off = empty && !!row.off?.[i];
             const title = `${row.label} · ${p.columns[i]?.label ?? ""}: ${empty ? (off ? offLabel : emptyLabel) : `${v.toFixed(digits)}${unit}`}`;
             const cls = classMap({ "ds-heatmap__cell": true, "is-empty": empty && !off, "is-off": off, "is-selected": p.selected?.row === r && p.selected.column === i });
@@ -771,7 +775,7 @@ export function heatmap(p: HeatmapProps) {
           : html`<span class="ds-heatmap__tick"></span>`;
       })}</div>
     </div>
-    <figcaption class="ds-heatmap__legend">${p.rows.some((row) => row.off?.some((o, i) => o && (row.values[i] === null || !Number.isFinite(row.values[i])))) ? html`<span class="ds-heatmap__key"><span class="ds-heatmap__cell is-off" aria-hidden="true"></span>${offLabel}</span>` : nothing}<span>${p.legend?.[0] ?? "low"} ${min.toFixed(digits)}${unit}</span><span class="ds-heatmap__ramp" aria-hidden="true"></span><span>${max.toFixed(digits)}${unit} ${p.legend?.[1] ?? "high"}</span></figcaption>
+    <figcaption class="ds-heatmap__legend">${hasOff ? html`<span class="ds-heatmap__keys"><span class="ds-heatmap__key"><span class="ds-heatmap__cell is-off" aria-hidden="true"></span>${offLabel}</span>${hasGap ? html`<span class="ds-heatmap__key"><span class="ds-heatmap__cell is-empty" aria-hidden="true"></span>${emptyLabel}</span>` : nothing}</span>` : nothing}<span>${p.legend?.[0] ?? "low"} ${min.toFixed(digits)}${unit}</span><span class="ds-heatmap__ramp" aria-hidden="true"></span><span>${max.toFixed(digits)}${unit} ${p.legend?.[1] ?? "high"}</span></figcaption>
   </figure>`;
 }
 
