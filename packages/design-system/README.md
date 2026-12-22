@@ -86,6 +86,8 @@ full reference):
    and time, and a `closeLink()` in `actions` (not a "Back to results" link).
    Its fields go in `PropertyList` (not boxed metrics); its history in `DataDiff`s
    labelled "Update 3 · Mon 9 Nov, 09:59 PT" with `count: false`.
+   `recordLayout()` puts them in the one order every record keeps: header,
+   facts, lead picture, main and aside, raw detail last.
 7. **Space with the system.** `.stack` between sections, `.columns` for side by
    side. Panel bodies and the banner aside space their blocks (`p`, lists,
    `.field`, `.callout`, `section`, `figure`, `table`, `form`) even inside your
@@ -110,6 +112,9 @@ Do not:
 | Panel / card | `Card` (`variant="panel"`) | `card()` |
 | Feed of reports | `FeedItem` in `.feed` | `feedItem()` (`onSelect` for list-and-detail) |
 | Selected record (detail pane) | `RecordHeader` (`actions` slot) | `recordHeader()`, `closeLink()` |
+| The page or pane of one thing | — | `recordLayout()` with `recordSection()` blocks |
+| The pages above this one | — | `.crumbs.crumbs--kicker` above the title, in place of a kicker |
+| A list that is scanned (packets, messages) | — | `feedItem({ dense: true, time, trailing })` |
 | Status | `Badge` (ok, elevated, alarm, muted, deep) | `badge()` |
 | Notice | `Callout` (orange = risk only) | `callout()` |
 | Buttons | `Button` | `button()`/`iconButton()` in `lib/controls`, or `.btn` classes |
@@ -120,7 +125,7 @@ Do not:
 | Dropdown | `Select` + `Field` | `createSelect()` |
 | Form fields | `Field`, `.input`, `.textarea` | `field()`, `input()` in `lib/controls` |
 | Tables | `.table` (`.table--cards` on phones), `DataTable`, `DataRow`, `ValueTable` | classes |
-| Fleet patterns over time | — | `heatmap()` (rows × hourly columns, `lowColor` for a diverging ramp) inside a `.dashboard` panel grid |
+| Fleet patterns over time | — | `heatmap()` (rows × hourly columns, `lowColor` for a diverging ramp; `href`s open a cell, `off` is "not listening") inside a `.dashboard` panel grid; `.dashboard__stack` for short panels beside a tall one |
 | Several measurements at once (sidebar) | — | `trendList()`: label, latest value, detail and a sparkline per row; one row on wide containers |
 | Numbers | `.stats` of `Stat` (`href` + `actionLabel`: arrow at top right, whole tile links), `MetricGrid`, `Sparkline` | `stat()`, `metricGrid()`, `sparkline()` |
 | Record details | `PropertyList` (label/value rows; `identifiers` for hashes/keys) | `propertyList()`, `identifierPills()` |

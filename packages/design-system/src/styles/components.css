@@ -693,6 +693,45 @@
   background: var(--brand-green-tint);
 }
 
+/* A dense row: time, what it is, one figure. For lists that are scanned rather than read. */
+.feed-item--dense {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+}
+.feed-item--dense:not(:has(> .feed-item__time)) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+/* One line of text is a small target: on touch a row that opens something is a full one. */
+@media (max-width: 720px), (pointer: coarse) {
+  .feed-item--dense.feed-item--link {
+    min-height: 44px;
+    align-content: center;
+  }
+}
+.feed-item--dense .feed-item__main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.feed-item--dense .feed-item__title {
+  font-size: var(--fs-ui);
+}
+.feed-item--dense :is(.feed-item__place, .feed-item__meta) {
+  font-size: var(--fs-small);
+}
+.feed-item__time,
+.feed-item__trailing {
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.feed-item__trailing {
+  text-align: right;
+}
+
 /* Summary banner: the headline block on an overview. In the light theme it is a
    soft sage ground with ordinary ink (a dark band there outweighed the page);
    in the dark theme it is the deep ground, where that reads as a lift, not a block. */
@@ -1148,6 +1187,10 @@ button.row:hover .row__icon {
 
 .table tbody tr:hover td {
   background: var(--surface-raised);
+}
+
+.table th.is-num {
+  text-align: right;
 }
 
 .table td.is-num {
@@ -1959,6 +2002,29 @@ button.steps__btn:hover .steps__label {
   font-weight: var(--fw-medium);
 }
 
+/* In a page header's kicker place: the pages above this one. The title under it is the page itself. */
+.crumbs--kicker {
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+  font-family: var(--font-ui);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-semibold);
+  letter-spacing: var(--tracking-kicker);
+  text-transform: uppercase;
+  color: var(--brand-brass-text);
+}
+/* A touch target taller than the line, without moving the line. */
+.crumbs--kicker a {
+  display: inline-block;
+  margin-block: calc(-1 * var(--space-4));
+  padding-block: var(--space-4);
+  color: inherit;
+  text-decoration: none;
+}
+.crumbs--kicker a:hover {
+  text-decoration: underline;
+}
+
 /* ------------------------------------------------------------------------ */
 /* Stat tiles                                                                */
 /* ------------------------------------------------------------------------ */
@@ -2558,30 +2624,6 @@ a.stat:hover {
   .segmented__option {
     flex: 1 0 auto;
     white-space: nowrap;
-  }
-
-  /* Heatmap: the row name above its strip, so the strip gets the full width. */
-  .ds-heatmap__grid {
-    gap: var(--space-2);
-  }
-  .ds-heatmap__row {
-    grid-template-columns: repeat(var(--cols), minmax(1px, 1fr));
-    row-gap: 2px;
-  }
-  .ds-heatmap__label {
-    grid-column: 1 / -1;
-    padding-right: 0;
-  }
-  .ds-heatmap__ticks > span:first-child {
-    display: none;
-  }
-  .ds-heatmap__legend {
-    justify-content: space-between;
-    white-space: nowrap;
-  }
-  .ds-heatmap__ramp {
-    flex: 1 1 3rem;
-    width: auto;
   }
 
   .steps__label {
@@ -3400,6 +3442,77 @@ sierra-sparkline { display: inline-block; vertical-align: middle; line-height: 0
   font-size: var(--fs-small);
 }
 
+/* A record: the page or pane of one thing, in one order (recordLayout()).
+   Its columns answer to its own width, not the window's. */
+.record {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  min-width: 0;
+  container: record / inline-size;
+}
+.record > * {
+  margin: 0;
+  min-width: 0;
+}
+.record__lead,
+.record__main,
+.record__aside,
+.record__raw {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  align-content: start;
+  min-width: 0;
+}
+/* Names, keys and warnings of any length wrap inside the record. */
+.record :is(code, .record-header__title) {
+  overflow-wrap: anywhere;
+}
+.record .badge {
+  white-space: normal;
+}
+.record__columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+@container record (min-width: 44rem) {
+  .record__columns--both {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  }
+}
+.record-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4) var(--space-5);
+}
+.record-section > * {
+  margin: 0;
+}
+.record-section__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+}
+.record-section__title {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: var(--fs-ui);
+  font-weight: var(--fw-semibold);
+}
+.record-section__note {
+  color: var(--ink-muted);
+  font-size: var(--fs-small);
+}
+.record-section__actions {
+  margin-left: auto;
+}
+
 /* Identifier pills: hashes and keys, abbreviated, full value on hover. */
 .ds-id-pills {
   display: flex;
@@ -3808,6 +3921,8 @@ sierra-sparkline { display: inline-block; vertical-align: middle; line-height: 0
 /* Heatmap: rows × time, single-hue intensity; empty cells are missing data. */
 .ds-heatmap {
   display: grid;
+  /* As wide as its container, whatever its legend or tick texts would like. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
   margin: 0;
   min-width: 0;
@@ -3853,8 +3968,56 @@ sierra-sparkline { display: inline-block; vertical-align: middle; line-height: 0
   background: repeating-linear-gradient(135deg, var(--line) 0 2px, transparent 2px 5px);
   opacity: 0.6;
 }
+/* Nothing could have been recorded: flat and quiet, unlike the hatch of a missing reading. */
+.ds-heatmap__cell.is-off {
+  background: color-mix(in srgb, var(--ink-muted) 22%, transparent);
+}
+a.ds-heatmap__cell:hover {
+  outline: 2px solid var(--ink-strong);
+  outline-offset: -1px;
+  opacity: 1;
+}
+a.ds-heatmap__cell:focus-visible,
+.ds-heatmap__cell.is-selected {
+  position: relative;
+  z-index: 1;
+  outline: 2px solid var(--ink-strong);
+  outline-offset: 0;
+  opacity: 1;
+}
+.ds-heatmap__group {
+  margin-top: var(--space-2);
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-semibold);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+.ds-heatmap__group:first-child {
+  margin-top: 0;
+}
+.ds-heatmap__cell.is-outside {
+  background: none;
+}
+.ds-heatmap__keys {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin-right: auto;
+}
+.ds-heatmap__key {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.ds-heatmap__key .ds-heatmap__cell {
+  width: 1rem;
+  height: 0.75rem;
+}
 .ds-heatmap__ticks {
   height: 1.1rem;
+  /* Nothing under the strip is drawn past its ends. */
+  overflow-x: clip;
 }
 .ds-heatmap__tick {
   overflow: visible;
@@ -3862,11 +4025,64 @@ sierra-sparkline { display: inline-block; vertical-align: middle; line-height: 0
   color: var(--ink-muted);
   white-space: nowrap;
 }
+/* Tick texts as heatmap() places them (a row without --placed, from an older
+   heatmap(), keeps one span per column and its text running on from there).
+   A text stands at its column or is not shown: never moved, never cut. It is
+   shown when there is room on both sides of its column: for the widest of
+   the row's texts between the tick before and its column, and for its own
+   text between its column and the tick after, or the end of the strip.
+   "Before" and "after" skip the ticks that give way first: every second
+   one, then every fourth, counted from the first. So on a narrow strip the
+   texts thin out evenly and no two can touch.
+
+   Its box runs from the tick before (--from) to the tick after (--to), one
+   line high. ::before is the stretch up to its column (--at), no narrower
+   than the widest text (data-fit: every text of the row, one a line, not
+   drawn). The text takes the rest. When the two do not fit side by side
+   the text wraps to a second line, which is out of the box. */
+.ds-heatmap__ticks--placed > .ds-heatmap__tick {
+  --ds-heatmap-lead: calc(100% * (var(--at) - var(--from)) / (var(--to) - var(--from)));
+  grid-row: 1;
+  grid-column: calc(var(--from) + var(--ds-heatmap-first, 2)) / calc(var(--to) + var(--ds-heatmap-first, 2));
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  height: 1.1rem;
+  min-width: 0;
+  overflow: hidden;
+}
+.ds-heatmap__ticks--placed > .ds-heatmap__tick:not([data-fit]) {
+  display: none;
+}
+.ds-heatmap__ticks--placed > .ds-heatmap__tick::before {
+  content: attr(data-fit);
+  flex: 0 0 var(--ds-heatmap-lead);
+  min-width: max-content;
+  height: 1.1rem;
+  /* The least room between one text and the next. */
+  padding-right: 2px;
+  overflow: hidden;
+  visibility: hidden;
+  white-space: pre;
+}
+/* The first text has no tick before it, and nothing to keep clear of. */
+.ds-heatmap__ticks--placed > .ds-heatmap__tick[data-fit=""]::before {
+  padding-right: 0;
+}
+.ds-heatmap__tick-text {
+  /* Half a pixel short of the rest, so rounding cannot wrap a text that fits. */
+  flex: 1 0 calc(100% - var(--ds-heatmap-lead) - 0.5px);
+  min-width: max-content;
+  /* Clear of the tick after; --ds-heatmap-clear is 0px where the strip ends instead. */
+  padding-right: var(--ds-heatmap-clear, 2px);
+}
+/* The legend goes to a second line before an end's text breaks. */
 .ds-heatmap__legend {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--space-2);
+  gap: var(--space-1) var(--space-2);
   font-size: var(--fs-small);
   color: var(--ink-muted);
 }
@@ -3875,6 +4091,36 @@ sierra-sparkline { display: inline-block; vertical-align: middle; line-height: 0
   height: 0.5rem;
   border-radius: 999px;
   background: linear-gradient(90deg, var(--heat-low), var(--heat));
+}
+/* Phones: the row name above its strip, so the strip gets the full width.
+   After the rules above, which it overrides at the same specificity. */
+@media (max-width: 600px) {
+  .ds-heatmap__grid {
+    gap: var(--space-2);
+  }
+  .ds-heatmap__row {
+    grid-template-columns: repeat(var(--cols), minmax(1px, 1fr));
+    row-gap: 2px;
+  }
+  .ds-heatmap__label {
+    grid-column: 1 / -1;
+    padding-right: 0;
+  }
+  .ds-heatmap__ticks {
+    --ds-heatmap-first: 1;
+  }
+  .ds-heatmap__ticks > span:first-child {
+    display: none;
+  }
+  .ds-heatmap__legend {
+    justify-content: space-between;
+  }
+  /* The ramp takes the room between the ends, and never less than 3rem. */
+  .ds-heatmap__ramp {
+    flex: 1 1 3rem;
+    width: auto;
+    min-width: 3rem;
+  }
 }
 @media (forced-colors: active) {
   .ds-heatmap__cell { forced-color-adjust: none; }
@@ -3895,6 +4141,21 @@ sierra-sparkline { display: inline-block; vertical-align: middle; line-height: 0
   --card-inset: var(--space-4);
 }
 .dashboard > .card--panel .card__title {
+  font-family: var(--font-ui);
+  font-size: var(--fs-ui);
+  font-weight: var(--fw-semibold);
+}
+/* Short panels stacked beside a tall one: each its own height, no empty box. */
+.dashboard__stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  align-content: start;
+}
+.dashboard__stack > .card--panel {
+  --card-inset: var(--space-4);
+}
+.dashboard__stack > .card--panel .card__title {
   font-family: var(--font-ui);
   font-size: var(--fs-ui);
   font-weight: var(--fw-semibold);

@@ -1,5 +1,60 @@
 # Changelog
 
+## Unreleased (the next patch number: give it one at merge)
+
+- `heatmap()` on a phone now gets the layout it was written for, and stays
+  inside its container. Below 600px the row name is meant to sit above its
+  strip so the strip takes the full width. Those rules stood earlier in the
+  stylesheet than the rules they replace, with the same specificity, so six
+  of their declarations never applied: the name went above, but the strip
+  kept its name column (the first hour was stretched across it, 144px wide)
+  and the legend's ramp kept its fixed 8rem, which made the whole figure
+  wider than a narrow panel (on a 390px screen a week of hours ended 12px
+  past the card, with a unit like "pkt/min" in the legend). The phone rules
+  now follow the rules they replace, and the figure is never wider than its
+  container.
+- A heatmap's tick text stands at its column or is not shown. Before, a
+  text started at its column and ran on, so one in the last columns ("Sun"
+  at a midnight an hour before the end) reached past the strip, past the
+  card and on a phone past the screen, which made the page scroll sideways;
+  and on a narrow strip neighbouring texts ran into each other. Now:
+  - a text that has no room between its column and the end of the strip is
+    left out (it is never moved, and never cut);
+  - where the texts would not keep 2px clear of each other they thin out
+    evenly: every second one gives way first, then every fourth, counted
+    from the first, which stays. The room before a text is judged by the
+    widest text of the row.
+
+  This is done in the stylesheet, without measuring: `heatmap()` writes each
+  text's column and the columns of the ticks that outlast it (`--at`,
+  `--from`, `--to`) and marks the row `ds-heatmap__ticks--placed`. The row
+  is hidden from assistive technology as before (`aria-hidden`), shown or
+  not; each cell still names its column. Markup from an earlier `heatmap()`
+  under this stylesheet keeps its layout, with a text that passes the end of
+  the strip cut there. Nothing to migrate; a tick text that used to hang
+  past the end of the strip on a wide screen is no longer shown.
+- The heatmap's legend goes to a second line where its two ends and the
+  ramp do not fit on one (before, it ran past the panel), and on a phone the
+  ramp keeps at least 3rem.
+- `.crumbs--kicker`: breadcrumbs in a page header's kicker place, in the
+  kicker's type. They name the pages above; the title under them is the page.
+  Links have a touch-sized target without moving the line.
+- `.table th.is-num` is right-aligned, over its figures.
+- `heatmap()` cells can open what is behind them: give a column (`columns[].href`)
+  or a cell (`rows[].hrefs`) a link. The strip is then one tab stop with arrow
+  keys, not one per cell. `rows[].off` marks the hours nothing could have been
+  recorded ("not listening"), drawn apart from an hour that simply has no
+  reading, and named in the legend. A value of `undefined` is outside
+  the period (an hour still to come) and stays blank. `rows[].group` heads a run of rows, and
+  `selected` outlines the open cell. A heatmap without links is unchanged.
+- `recordLayout()` and `recordSection()`: one order for the page or pane of one
+  thing (a report, a packet, a radio): header, facts, lead picture, main and
+  aside, raw detail folded last. They replace each app's own section cards.
+- `feedItem()` takes `dense` for lists that are scanned: `time` leads the row
+  and `trailing` ends it. `title` takes content as well as text.
+- `.dashboard__stack`: short panels stacked beside a tall one, in place of a
+  stretched panel with an empty lower half.
+
 ## 0.10.0
 
 - **To migrate:** the package now depends on `posthog-js`, which brings in

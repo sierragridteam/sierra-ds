@@ -1,0 +1,82 @@
+---
+// Test fixture: heatmap() in dashboard panels, in an app shell, shaped like a
+// fleet overview (a week of hourly columns, long row names, a day name at each
+// midnight) and a 48-hour forecast (longer tick texts). Not linked from the demo.
+import BaseLayout from "../../layouts/BaseLayout.astro";
+---
+
+<BaseLayout title="Heatmap fixtures">
+  <div class="shell">
+    <aside class="sidebar" aria-label="Fixture navigation">
+      <div class="sidebar__brand">Fixture</div>
+      <nav class="sidebar__nav" aria-label="Main"><a class="nav-link is-active" href="#">Overview</a></nav>
+    </aside>
+    <div class="main">
+      <div class="main__inner main__inner--wide">
+        <main id="main" class="stack">
+          <h1>Heatmap fixtures</h1>
+          <div class="dashboard" id="panels"></div>
+        </main>
+      </div>
+    </div>
+  </div>
+</BaseLayout>
+
+<style is:global>
+  /* Eight of twelve columns on a wide screen, like a fleet overview's panel. */
+  .heat-fixture { --span: 8; }
+</style>
+
+<script>
+  import { card, heatmap, segmented } from "@sierragridteam/design-system/lib/ui";
+  import { render } from "@sierragridteam/design-system/lib/template";
+
+  const names = ["Arnold Summit Repeater East", "Bear Valley Ridge Solar Relay", "Murphys Fire Station Rooftop", "Dorrington", "Ebbetts Pass Maintenance Yard"];
+  const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+  interface Options {
+    /** Legend ends and unit; the defaults are short. */
+    unit?: string;
+    legend?: [string, string];
+    title?: string;
+  }
+  /** A panel like a fleet overview's: hourly columns, a tick text at the given column indexes. */
+  function panel(id: string, cols: number, ticks: Record<number, string>, o: Options = {}) {
+    const columns = Array.from({ length: cols }, (_, i) => ({ label: `h${i}`, tick: ticks[i] }));
+    const rows = names.map((label, r) => ({
+      label,
+      note: r === 1 ? "●" : undefined,
+      values: columns.map((_, i) => (r === 3 && i % 11 === 0 ? null : 6 + 5 * Math.sin((i + r * 5) / 4))),
+    }));
+    return card(
+      { variant: "panel", title: o.title ?? "Fleet patterns", kicker: "Hourly, last 7 days", as: "section", id, class: "heat-fixture",
+        actions: segmented({ name: `${id}-metric`, label: "Measurement", options: ["Traffic", "Error rate", "Temperature"].map((label) => ({ value: label, label })), value: "Traffic", onChange: () => {} }) },
+      heatmap({ label: "Traffic by node, hourly", summary: `${rows.length} nodes.`, columns, rows, unit: o.unit ?? "pkt/min", decimals: 1, color: "glacier", legend: o.legend ?? ["quiet", "busy"] }),
+    );
+  }
+  /** A day name at each midnight of a week that starts `first` hours before one. */
+  const week = (first: number) => Object.fromEntries(days.map((day, d) => [first + d * 24, day]).filter(([i]) => (i as number) < 168));
+
+  const fixtures = {
+    start: panel("heat-start", 168, week(0)),
+    middle: panel("heat-middle", 168, week(12)),
+    end: panel("heat-end", 168, week(23)),
+    forecast: panel("heat-forecast", 48, { 0: "Tue 1", 12: "12:00", 24: "Wed 2", 36: "12:00", 47: "Thu 3" }, { title: "Hour by hour, by town" }),
+  };
+  const host = document.querySelector<HTMLElement>("#panels")!;
+  const draw = (panels: unknown[]) => render(panels, host);
+  draw(Object.values(fixtures));
+  /** For the tests: one panel with tick texts at the given columns, in place of the four above. */
+  (window as any).heatmapDraw = (cols: number, ticks: Record<number, string>, o: Options & { legacy?: boolean } = {}) => {
+    draw([panel("heat-drawn", cols, ticks, o)]);
+    if (!o.legacy) return;
+    // The tick row as heatmap() wrote it up to 0.9.13: a span per column, its text inside, nothing else.
+    const row = document.querySelector("#heat-drawn .ds-heatmap__ticks")!;
+    const old = document.createElement("div");
+    old.className = "ds-heatmap__row ds-heatmap__ticks";
+    old.setAttribute("aria-hidden", "true");
+    old.innerHTML = `<span></span>${Array.from({ length: cols }, (_, i) => `<span class="ds-heatmap__tick">${ticks[i] ?? ""}</span>`).join("")}`;
+    row.replaceWith(old);
+  };
+  document.documentElement.setAttribute("data-fixtures-ready", "");
+</script>

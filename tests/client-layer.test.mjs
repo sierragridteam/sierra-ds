@@ -159,4 +159,67 @@ test("heatmap: percentile range, empty cells for missing data, escaped labels", 
   // The 1000 outlier does not set the top of the range (95th percentile does).
   assert.doesNotMatch(out, /1000 V high/);
   assert.match(out, /role="img" aria-label="Battery\. 2 nodes\."/);
+  // The one tick text says which column it stands over and how far its room runs (to the end: 22 columns).
+  assert.match(out, /class="ds-heatmap__row ds-heatmap__ticks ds-heatmap__ticks--placed" aria-hidden="true"/);
+  assert.match(out, /<span class="ds-heatmap__tick" style="--at: 0; --from: 0; --to: 22; --ds-heatmap-clear: 0px" data-fit=""><span class="ds-heatmap__tick-text">Mon<\/span><\/span>/);
+  // A column without a text keeps an empty span, as before.
+  assert.equal((out.match(/<span class="ds-heatmap__tick"><\/span>/g) ?? []).length, 21);
+});
+
+test("heatmap: tick texts give way every second one first, then every fourth, counted from the first", async () => {
+  const { heatmap } = await import("../packages/design-system/src/lib/ui.ts");
+  const texts = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const out = toHTML(heatmap({ label: "Week", summary: "1 node.", rows: [{ label: "A", values: Array(168).fill(1) }],
+    columns: Array.from({ length: 168 }, (_, i) => ({ label: `h${i}`, tick: i % 24 === 5 ? texts[(i - 5) / 24] : undefined })) }));
+  const placed = [...out.matchAll(/style="--at: (\d+); --from: (\d+); --to: (\d+)(; --ds-heatmap-clear: 0px)?" data-fit="([^"]*)"><span class="ds-heatmap__tick-text">(\w+)</g)].map(([, at, from, to, end, fit, text]) => ({ text, at: +at, from: +from, to: +to, end: !!end, fit }));
+  // Each between the ticks that outlast it; 168 is the end of the strip, where no clearance is kept.
+  assert.deepEqual(placed.map(({ text, at, from, to, end }) => [text, at, from, to, end]), [
+    ["Mon", 5, 5, 168, true],
+    ["Tue", 29, 5, 53, false],
+    ["Wed", 53, 5, 101, false],
+    ["Thu", 77, 53, 101, false],
+    ["Fri", 101, 5, 168, true],
+    ["Sat", 125, 101, 149, false],
+    ["Sun", 149, 101, 168, true],
+  ]);
+  // Every text of the row, one a line, for the stylesheet to find the widest; the first has none before it.
+  assert.equal(placed[0].fit, "");
+  for (const tick of placed.slice(1)) assert.equal(tick.fit, texts.join("\n"));
+});
+
+test("heatmap: cells that open are one tab stop, and not-listening, missing and outside the period are told apart", async () => {
+  const { heatmap } = await import("../packages/design-system/src/lib/ui.ts");
+  const columns = ["a", "b", "c", "d"].map((label) => ({ label, href: `/at/${label}` }));
+  const out = toHTML(heatmap({ label: "Week", summary: "2 radios.", columns, offLabel: "not listening", selected: { row: 1, column: 0 },
+    rows: [{ label: "A", group: "Gateways", values: [1, null, null, undefined], off: [false, true, false, false] }, { label: "B", group: "Gateways", values: [1, 2, 3, 4], hrefs: ["/b/0", undefined, undefined, undefined] }] }));
+  assert.match(out, /role="group"/);
+  assert.equal((out.match(/tabindex="0"/g) ?? []).length, 1);
+  assert.match(out, /href="\/b\/0"[^>]*aria-label="B · a: 1.0"[^>]*tabindex="0"[^>]*aria-current="true"/);
+  assert.match(out, /aria-label="A · b: not listening"/);
+  assert.match(out, /aria-label="A · c: no reading"/);
+  // Outside the period: blank, and leads nowhere.
+  assert.equal((out.match(/is-outside/g) ?? []).length, 1);
+  assert.doesNotMatch(out, /A · d/);
+  // Row B's own links stand in for the columns': its other cells do not open.
+  assert.equal((out.match(/<a class="\s*ds-heatmap__cell/g) ?? []).length, 4);
+  assert.equal((out.match(/ds-heatmap__group/g) ?? []).length, 1);
+  // Without links it is a picture, as before, with no key for a state it does not show.
+  const plain = toHTML(heatmap({ label: "Week", summary: "", columns: [{ label: "a" }], rows: [{ label: "A", values: [null] }] }));
+  assert.match(plain, /role="img"/);
+  assert.doesNotMatch(plain, /ds-heatmap__key|tabindex/);
+});
+test("recordLayout keeps its order and leaves out what a record does not have", async () => {
+  const { recordLayout, recordSection } = await import("../packages/design-system/src/lib/ui.ts");
+  const { html } = await import("../packages/design-system/src/lib/template.ts");
+  const out = toHTML(recordLayout({ raw: html`RAW`, aside: html`ASIDE`, main: recordSection({ title: "Path", note: "n" }, html`MAIN`), lead: html`LEAD`, facts: html`FACTS`, notice: html`NOTICE`, header: html`HEADER`, asideLabel: "Beside" }));
+  const at = ["HEADER", "NOTICE", "FACTS", "LEAD", "MAIN", "ASIDE", "RAW"].map((x) => out.indexOf(x));
+  assert.deepEqual(at, [...at].sort((a, b) => a - b)); assert.ok(at[0] >= 0);
+  assert.match(out, /record__columns--both/);
+  const bare = toHTML(recordLayout({ header: html`H`, main: html`M` }));
+  assert.doesNotMatch(bare, /record__(columns--both|facts|lead|aside|raw)/);
+});
+test("a dense feed row leads with its time and ends with its figure", () => {
+  const out = toHTML(feedItem({ dense: true, title: "SENDER", time: "14:33:09", timeAt: "2026-12-21T22:33:09Z", trailing: "7 hops", href: "/p" }));
+  assert.ok(out.indexOf("14:33:09") < out.indexOf("SENDER") && out.indexOf("SENDER") < out.indexOf("7 hops"));
+  assert.match(out, /feed-item--dense/);
 });
