@@ -113,6 +113,7 @@ Do not:
 | Feed of reports | `FeedItem` in `.feed` | `feedItem()` (`onSelect` for list-and-detail) |
 | Selected record (detail pane) | `RecordHeader` (`actions` slot) | `recordHeader()`, `closeLink()` |
 | The page or pane of one thing | — | `recordLayout()` with `recordSection()` blocks |
+| The pages above this one | — | `.crumbs.crumbs--kicker` above the title, in place of a kicker |
 | A list that is scanned (packets, messages) | — | `feedItem({ dense: true, time, trailing })` |
 | Status | `Badge` (ok, elevated, alarm, muted, deep) | `badge()` |
 | Notice | `Callout` (orange = risk only) | `callout()` |

@@ -36,6 +36,10 @@
 - The heatmap's legend goes to a second line where its two ends and the
   ramp do not fit on one (before, it ran past the panel), and on a phone the
   ramp keeps at least 3rem.
+- `.crumbs--kicker`: breadcrumbs in a page header's kicker place, in the
+  kicker's type. They name the pages above; the title under them is the page.
+  Links have a touch-sized target without moving the line.
+- `.table th.is-num` is right-aligned, over its figures.
 - `heatmap()` cells can open what is behind them: give a column (`columns[].href`)
   or a cell (`rows[].hrefs`) a link. The strip is then one tab stop with arrow
   keys, not one per cell. `rows[].off` marks the hours nothing could have been
