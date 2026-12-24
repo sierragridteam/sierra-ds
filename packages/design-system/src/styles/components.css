@@ -3972,18 +3972,73 @@ sierra-sparkline { display: inline-block; vertical-align: middle; line-height: 0
 .ds-heatmap__cell.is-off {
   background: color-mix(in srgb, var(--ink-muted) 22%, transparent);
 }
-a.ds-heatmap__cell:hover {
+a.ds-heatmap__cell:hover,
+button.ds-heatmap__cell:hover {
   outline: 2px solid var(--ink-strong);
   outline-offset: -1px;
   opacity: 1;
 }
 a.ds-heatmap__cell:focus-visible,
+button.ds-heatmap__cell:focus-visible,
 .ds-heatmap__cell.is-selected {
   position: relative;
   z-index: 1;
   outline: 2px solid var(--ink-strong);
   outline-offset: 0;
   opacity: 1;
+}
+button.ds-heatmap__cell {
+  appearance: none;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  cursor: pointer;
+}
+/* A column, not a grid: the line below sticks within the figure, which it
+   cannot do from a grid row of its own height. */
+.ds-heatmap--readout {
+  display: flex;
+  flex-direction: column;
+}
+.ds-heatmap__readout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  /* One line is kept, so pointing at a cell moves nothing. */
+  min-height: 1.75rem;
+  font-size: var(--fs-ui);
+  color: var(--ink-strong);
+  font-variant-numeric: tabular-nums;
+}
+/* In a card, a strip taller than the screen keeps the selected cell's line, and
+   what it offers, in view. Only that: a line that came to the pointer would
+   cover the cell it reads, and an empty one a row. */
+.card .ds-heatmap__readout:has([role="status"]:not(:empty)) {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: var(--surface-card);
+}
+/* A cell the keyboard moves to is scrolled clear of the line. */
+.ds-heatmap--readout .ds-heatmap__cell {
+  scroll-margin-bottom: 3rem;
+}
+/* The selected cell and the one pointed at share the line: the second covers the first. */
+.ds-heatmap__chosen,
+.ds-heatmap__point {
+  grid-area: 1 / 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ds-heatmap__chosen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+}
+.ds-heatmap__readout:has(.ds-heatmap__point:not(:empty)) .ds-heatmap__chosen {
+  visibility: hidden;
 }
 .ds-heatmap__group {
   margin-top: var(--space-2);

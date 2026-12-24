@@ -208,6 +208,22 @@ test("heatmap: cells that open are one tab stop, and not-listening, missing and 
   assert.match(plain, /role="img"/);
   assert.doesNotMatch(plain, /ds-heatmap__key|tabindex/);
 });
+test("heatmap with a readout: cells are pressed, not followed, and only the selected one offers actions", async () => {
+  const { heatmap } = await import("../packages/design-system/src/lib/ui.ts");
+  const { html } = await import("../packages/design-system/src/lib/template.ts");
+  const draw = (selected) => toHTML(heatmap({ label: "Week", summary: "1 radio.", columns: ["a", "b", "c"].map((label) => ({ label, href: `/at/${label}` })), rows: [{ label: "A", href: "/a", values: [1, null, undefined], off: [false, true] }],
+    offLabel: "not listening", selected, readout: { onSelect() {}, actions: html`<a href="/open">Open</a>` } }));
+  const none = draw(), one = draw({ row: 0, column: 1 });
+  assert.doesNotMatch(none, /\/at\/|\/open|title="A ·/);
+  assert.equal((none.match(/<button/g) ?? []).length, 2, "a cell outside the period cannot be pressed");
+  assert.equal((none.match(/tabindex="0"/g) ?? []).length, 1);
+  assert.doesNotMatch(none, /aria-pressed="true"/);
+  assert.match(one, /aria-label="A · b: not listening" aria-pressed="true"/);
+  assert.match(one, /role="status">[^·]*A · b: not listening/);
+  assert.match(one, /href="\/open"/);
+  // The period moved on and the choice is outside it: nothing is claimed or offered.
+  assert.doesNotMatch(draw({ row: 0, column: 2 }), /\/open|no reading/);
+});
 test("recordLayout keeps its order and leaves out what a record does not have", async () => {
   const { recordLayout, recordSection } = await import("../packages/design-system/src/lib/ui.ts");
   const { html } = await import("../packages/design-system/src/lib/template.ts");

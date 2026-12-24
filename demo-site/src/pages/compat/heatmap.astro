@@ -28,7 +28,7 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
 </style>
 
 <script>
-  import { card, heatmap, segmented } from "@sierragridteam/design-system/lib/ui";
+  import { card, heatmap, moreLink, segmented } from "@sierragridteam/design-system/lib/ui";
   import { render } from "@sierragridteam/design-system/lib/template";
 
   const names = ["Arnold Summit Repeater East", "Bear Valley Ridge Solar Relay", "Murphys Fire Station Rooftop", "Dorrington", "Ebbetts Pass Maintenance Yard"];
@@ -77,6 +77,15 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
     old.setAttribute("aria-hidden", "true");
     old.innerHTML = `<span></span>${Array.from({ length: cols }, (_, i) => `<span class="ds-heatmap__tick">${ticks[i] ?? ""}</span>`).join("")}`;
     row.replaceWith(old);
+  };
+  /** For the tests: a panel whose cells are read and selected in place. */
+  (window as any).heatmapReadout = (rowsShown = names.length, first = 0) => {
+    let selected: { row: number; column: number } | undefined;
+    const columns = Array.from({ length: 24 }, (_, i) => ({ label: `h${i + first}`, tick: i % 6 === 0 ? `h${i + first}` : undefined }));
+    const rows = Array.from({ length: rowsShown }, (_, r) => ({ label: names[r % names.length], href: "#row", values: columns.map((_, i) => (r === 0 && i === 3 ? null : r + i + first)) }));
+    const paint = () => draw([card({ variant: "panel", title: "Readout", as: "section", id: "heat-readout" }, heatmap({ label: "Traffic", summary: "", columns, rows, unit: "/min", decimals: 0, selected,
+      readout: { onSelect: (cell) => { selected = cell; paint(); }, actions: moreLink("#open", "Open node") } }))]);
+    paint();
   };
   document.documentElement.setAttribute("data-fixtures-ready", "");
 </script>

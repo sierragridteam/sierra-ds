@@ -262,3 +262,112 @@ test("desktop: names beside the strip, and every tick text that fits starts at i
   expect(m.legendTexts[1].right).toBeCloseTo(m.grid, 0);
   expect(Math.abs(m.legendTexts[0].top - m.legendTexts[1].top)).toBeLessThan(1);
 });
+
+test("readout: the line follows pointer and keyboard, a press selects and offers its actions, and nothing moves", async ({ page }) => {
+  await open(page, { width: 1200, height: 900 });
+  await page.evaluate(() => (window as any).heatmapReadout());
+  const cell = (r: number, c: number) => page.locator(`#heat-readout [data-row="${r}"][data-column="${c}"]`);
+  const point = page.locator("#heat-readout .ds-heatmap__point"), chosen = page.locator("#heat-readout .ds-heatmap__chosen"), link = chosen.getByRole("link", { name: "Open node" });
+  const height = async () => (await page.locator("#heat-readout").boundingBox())!.height;
+  const before = await height();
+  await cell(1, 5).hover();
+  await expect(point).toHaveText("Bear Valley Ridge Solar Relay · h5: 6/min");
+  expect(await height()).toBe(before);
+  await cell(1, 5).click();
+  await expect(point).toBeEmpty();
+  await expect(cell(1, 5)).toHaveAttribute("aria-pressed", "true");
+  await expect(chosen).toContainText("Bear Valley Ridge Solar Relay · h5: 6/min");
+  await expect(link).toBeVisible();
+  expect(await height()).toBe(before);
+  // Another cell is read over the choice, which is back once the pointer is off the strip.
+  await cell(0, 3).hover();
+  await expect(point).toContainText("h3: no reading");
+  await expect(link).toBeHidden();
+  await page.mouse.move(2, 2);
+  await expect(link).toBeVisible();
+  // Pressing it again lets go.
+  await cell(1, 5).click();
+  await expect(cell(1, 5)).toHaveAttribute("aria-pressed", "false");
+  await expect(link).toHaveCount(0);
+  await expect(point).toContainText("h5: 6/min");
+  await page.keyboard.press("ArrowRight");
+  await expect(cell(1, 6)).toBeFocused();
+  await expect(point).toContainText("h6: 7/min");
+  await page.keyboard.press("Enter");
+  await expect(chosen).toContainText("h6: 7/min");
+  await expect(link).toBeVisible();
+});
+
+test("readout: a cell at the bottom of the window is read steadily and can be pressed", async ({ page }) => {
+  await open(page, { width: 1200, height: 500 });
+  await page.evaluate(() => (window as any).heatmapReadout(60));
+  // The middles of the last two rows wholly in the window; between rows there is a gap that names nothing.
+  const rows = await page.locator('#heat-readout [data-column="5"]').evaluateAll((all) => all.map((el) => el.getBoundingClientRect()).filter((r) => r.bottom <= innerHeight).slice(-2).map((r) => r.top + r.height / 2));
+  expect(rows[1]).toBeGreaterThan(470);
+  for (const y of rows) {
+    await page.mouse.move(700, 200);
+    await page.mouse.move(700, y);
+    const point = page.locator("#heat-readout .ds-heatmap__point");
+    await expect(point).toContainText("/min");
+    const said = await point.innerText();
+    await page.mouse.down(); await page.mouse.up();
+    await expect(page.locator("#heat-readout .ds-heatmap__chosen [role=status]")).toHaveText(said);
+    await page.locator('#heat-readout [aria-pressed="true"]').evaluate((el: HTMLElement) => el.click());
+    await expect(page.locator('#heat-readout [aria-pressed="true"]')).toHaveCount(0);
+  }
+});
+
+test("readout: from a selected cell the mouse reaches what the line offers, though the line lies over other cells", async ({ page }) => {
+  await open(page, { width: 1200, height: 500 });
+  await page.evaluate(() => (window as any).heatmapReadout(60));
+  const cell = page.locator('#heat-readout [data-row="4"][data-column="5"]'), link = page.locator("#heat-readout .ds-heatmap__chosen a");
+  await cell.click();
+  // The name is long enough for the link to stand over the strip, not over the names beside it.
+  const at = (await link.boundingBox())!, strip = (await page.locator('#heat-readout [data-row="4"][data-column="0"]').boundingBox())!;
+  expect(at.x + at.width).toBeGreaterThan(strip.x); expect(at.y).toBeGreaterThan(440);
+  await page.mouse.move(at.x + at.width - 4, at.y + at.height / 2, { steps: 25 });
+  await expect(link).toBeVisible();
+  await page.mouse.down(); await page.mouse.up();
+  await expect(page).toHaveURL(/#open$/);
+  await expect(cell).toHaveAttribute("aria-pressed", "true");
+});
+
+test("readout: the line and the tab stop follow what a render changed under them", async ({ page }) => {
+  await open(page, { width: 1200, height: 900 });
+  await page.evaluate(() => (window as any).heatmapReadout(4, 0));
+  const cell = (r: number, c: number) => page.locator(`#heat-readout [data-row="${r}"][data-column="${c}"]`);
+  const point = page.locator("#heat-readout .ds-heatmap__point"), stops = page.locator('#heat-readout [data-row][tabindex="0"]');
+  await cell(1, 5).hover();
+  await expect(point).toContainText("h5: 6/min");
+  // The hours move on by one under a pointer at rest.
+  await page.evaluate(() => (window as any).heatmapReadout(4, 1));
+  await expect(point).toContainText("h6: 7/min");
+  await cell(1, 5).click();
+  await page.keyboard.press("ArrowDown"); await page.keyboard.press("ArrowDown");
+  await expect(cell(3, 5)).toBeFocused();
+  await page.evaluate(() => (window as any).heatmapReadout(2, 1));
+  await expect(stops).toHaveCount(1);
+  await expect(point).toBeEmpty();
+});
+
+test("readout by touch: letting go of a cell leaves no reading behind", async ({ browser }) => {
+  const context = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 800 } }), page = await context.newPage();
+  await open(page, { width: 390, height: 800 });
+  await page.evaluate(() => (window as any).heatmapReadout(3));
+  const cell = page.locator('#heat-readout [data-row="1"][data-column="5"]');
+  await cell.tap(); await expect(cell).toHaveAttribute("aria-pressed", "true");
+  await cell.tap(); await expect(cell).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator("#heat-readout .ds-heatmap__readout")).toHaveText("");
+  await context.close();
+});
+
+test("readout on a phone: a strip taller than the screen keeps the selected cell's line in view", async ({ page }) => {
+  await open(page, { width: 390, height: 500 });
+  await page.evaluate(() => (window as any).heatmapReadout(20));
+  const line = page.locator("#heat-readout .ds-heatmap__readout");
+  // With nothing to say it covers no row.
+  await expect(line).toHaveCSS("position", "static");
+  await page.locator('#heat-readout [data-row="1"][data-column="5"]').click();
+  await expect(page.locator("#heat-readout .ds-heatmap__chosen a")).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
