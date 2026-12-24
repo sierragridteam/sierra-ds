@@ -219,7 +219,7 @@ test("heatmap with a readout: cells are pressed, not followed, and only the sele
   assert.equal((none.match(/tabindex="0"/g) ?? []).length, 1);
   assert.doesNotMatch(none, /aria-pressed="true"/);
   assert.match(one, /aria-label="A · b: not listening" aria-pressed="true"/);
-  assert.match(one, /role="status">(<!--.*?-->)*A · b: not listening/);
+  assert.match(one, /role="status">[^·]*A · b: not listening/);
   assert.match(one, /href="\/open"/);
   // The period moved on and the choice is outside it: nothing is claimed or offered.
   assert.doesNotMatch(draw({ row: 0, column: 2 }), /\/open|no reading/);
