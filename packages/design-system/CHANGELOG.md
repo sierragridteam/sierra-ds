@@ -1,6 +1,22 @@
 # Changelog
 
-## Unreleased (the next patch number: give it one at merge)
+## 0.10.2
+
+- `heatmap({ readout: { onSelect, actions } })`: cells are read where they
+  are instead of leading somewhere. A line under the strip names the cell
+  under the pointer or the keyboard, in place of the browser's tooltip.
+  Pressing a cell selects it (pressing it again lets go); the line then keeps
+  its reading and shows `actions`, e.g. links to its row's page. The caller
+  keeps the choice and gives it back as `selected`. In a card the line stays
+  in view while a tall strip is scrolled. Without `readout` nothing changes.
+- `heatmap()` rows take `times`: a cell's own time where it is not its
+  column's (the newest cell of joined hours, still filling).
+- A heatmap keeps exactly one tab stop when its rows change after the arrow
+  keys were used.
+- A heatmap unit that starts with a slash follows its figure without a space
+  ("32/min").
+
+## 0.10.1
 
 - `heatmap()` on a phone now gets the layout it was written for, and stays
   inside its container. Below 600px the row name is meant to sit above its

@@ -671,6 +671,8 @@ export interface HeatmapProps {
     note?: string;
     /** Heads this row and those after it with the same group, e.g. "Gateways". */
     group?: string;
+    /** What each cell's time is called where it is not its column's label, e.g. an hour still filling: "18:00 to 20:00". */
+    times?: (string | undefined)[];
     /** Where each cell leads; a cell without one takes its column's `href`. */
     hrefs?: (string | undefined)[];
     /** True where nothing could have been recorded (a radio that was off): drawn and named apart from "no reading". */
@@ -682,6 +684,17 @@ export interface HeatmapProps {
   emptyLabel?: string;
   /** The open cell, outlined: row and column index. */
   selected?: { row: number; column: number };
+  /**
+   * Cells are read where they are instead of leading somewhere: a line under
+   * the strip names the cell under the pointer or the keyboard, and pressing
+   * one selects it (pressing it again lets go). The caller keeps the choice and
+   * gives it back as `selected`. Cells then have no links and no tooltip.
+   */
+  readout?: {
+    onSelect: (cell: { row: number; column: number } | undefined) => void;
+    /** What can be done with the selected cell, after its reading: links, e.g. `moreLink()`. */
+    actions?: Content;
+  };
   unit?: string;
   decimals?: number;
   /** Colour range; defaults to the data's min and max. */
@@ -695,10 +708,47 @@ export interface HeatmapProps {
   legend?: [string, string];
 }
 type ChartColor = SparklineOptions["color"];
-/** Arrow keys between the linked cells of a heatmap, stepping over cells that lead nowhere. */
+/** The cell each strip's line reads: the last one the pointer or the keyboard came to. */
+const pointed = new WeakMap<Element, HTMLElement | null>();
+/**
+ * The line under a heatmap follows the pointer and the keyboard without a
+ * render: a strip can hold thousands of cells. Where it says nothing, the
+ * selected cell's reading, which the template writes, is seen.
+ */
+function sayPointed(grid: Element) {
+  const line = grid.parentElement?.querySelector(".ds-heatmap__point");
+  if (!line) return;
+  const cell = pointed.get(grid);
+  line.textContent = cell?.isConnected && cell.getAttribute("aria-pressed") !== "true" ? cell.getAttribute("aria-label") : "";
+}
+function pointInHeatmap(event: Event) {
+  const grid = event.currentTarget as HTMLElement, cell = (event.target as HTMLElement).closest<HTMLElement>("[data-row]");
+  const focused = () => grid.querySelector<HTMLElement>("[data-row]:focus-visible");
+  if (event.type === "pointerleave") pointed.set(grid, focused());
+  else if (event.type === "focusout") { if (pointed.get(grid) === cell) pointed.set(grid, null); }
+  // A press focuses a cell too: only the keyboard's focus is read, or a tap would leave its reading behind.
+  else if (event.type !== "focusin" || cell?.matches(":focus-visible")) pointed.set(grid, cell ?? focused());
+  sayPointed(grid);
+}
+/**
+ * After a render: the line reads its cell as it is now, and the strip has one
+ * tab stop, which the arrow keys move and rows that come and go can take away.
+ */
+function settleHeatmap(figure: Element | null | undefined, stop: string) {
+  const grid = figure?.querySelector(".ds-heatmap__grid");
+  if (!grid) return;
+  sayPointed(grid);
+  const stops = [...grid.querySelectorAll<HTMLElement>('[data-row][tabindex="0"]')];
+  if (!stop || stops.length === 1) return;
+  const [row, column] = stop.split(":");
+  const keep = grid.querySelector<HTMLElement>("[data-row]:focus") ?? grid.querySelector<HTMLElement>(`[data-row="${row}"][data-column="${column}"]`);
+  for (const cell of stops) cell.tabIndex = -1;
+  if (keep) keep.tabIndex = 0;
+}
+/** Arrow keys between the cells of a heatmap that open or can be selected, stepping over the others. */
 function moveInHeatmap(event: KeyboardEvent) {
   const step = ({ ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] } as Record<string, [number, number]>)[event.key];
-  const from = (event.target as HTMLElement).closest<HTMLElement>("a.ds-heatmap__cell");
+  const from = (event.target as HTMLElement).closest<HTMLElement>("[data-row]");
   if (!step || !from) return;
   event.preventDefault();
   const grid = event.currentTarget as HTMLElement, rows = grid.querySelectorAll(".ds-heatmap__row").length;
@@ -706,7 +756,7 @@ function moveInHeatmap(event: KeyboardEvent) {
   for (let n = 0; n < 1000; n++) {
     row += step[0]; column += step[1];
     if (row < 0 || column < 0 || row >= rows || column >= 1000) return;
-    const next = grid.querySelector<HTMLElement>(`a[data-row="${row}"][data-column="${column}"]`);
+    const next = grid.querySelector<HTMLElement>(`[data-row="${row}"][data-column="${column}"]`);
     if (!next) continue;
     from.tabIndex = -1; next.tabIndex = 0; next.focus();
     return;
@@ -721,12 +771,13 @@ export function heatmap(p: HeatmapProps) {
   const isOff = (row: HeatmapProps["rows"][number], i: number) => row.values[i] === null && !!row.off?.[i];
   const hasOff = p.rows.some((row) => row.values.some((_, i) => isOff(row, i))), hasGap = p.rows.some((row) => row.values.some((v, i) => v === null && !isOff(row, i)));
   const offLabel = p.offLabel ?? "not recorded", emptyLabel = p.emptyLabel ?? "no reading";
-  const linkOf = (row: HeatmapProps["rows"][number], i: number) => row.hrefs?.[i] ?? (row.hrefs ? undefined : p.columns[i]?.href);
-  // One tab stop for the whole strip: the open cell, else the last cell that leads somewhere (the newest hour of the first such row).
+  const linkOf = (row: HeatmapProps["rows"][number], i: number) => (p.readout ? undefined : row.hrefs?.[i] ?? (row.hrefs ? undefined : p.columns[i]?.href));
+  const active = (row: HeatmapProps["rows"][number], i: number) => (p.readout ? row.values[i] !== undefined : !!linkOf(row, i));
+  // One tab stop for the whole strip: the open cell, else the last cell that opens or can be selected (the newest hour of the first such row).
   let stop = "";
-  p.rows.forEach((row, r) => { if (!stop) for (let i = row.values.length - 1; i >= 0; i--) if (linkOf(row, i)) { stop = `${r}:${i}`; break; } });
+  p.rows.forEach((row, r) => { if (!stop) for (let i = row.values.length - 1; i >= 0; i--) if (active(row, i)) { stop = `${r}:${i}`; break; } });
   const linked = !!stop;
-  if (p.selected && p.rows[p.selected.row] && linkOf(p.rows[p.selected.row], p.selected.column)) stop = `${p.selected.row}:${p.selected.column}`;
+  if (p.selected && p.rows[p.selected.row] && active(p.rows[p.selected.row], p.selected.column)) stop = `${p.selected.row}:${p.selected.column}`;
   // Default range: 5th to 95th percentile, so one spike does not wash out the rest.
   const values = p.rows.flatMap((r) => r.values.filter((v): v is number => v !== null && Number.isFinite(v))).sort((a, b) => a - b);
   const pct = (q: number) => values[Math.min(values.length - 1, Math.max(0, Math.round(q * (values.length - 1))))];
@@ -734,7 +785,7 @@ export function heatmap(p: HeatmapProps) {
   const max = p.max ?? (values.length ? pct(0.95) : 1);
   const span = max - min || 1;
   const digits = p.decimals ?? 1;
-  const unit = p.unit ? ` ${p.unit}` : "";
+  const unit = p.unit ? `${p.unit.startsWith("/") ? "" : " "}${p.unit}` : "";
   const color = `var(${chartColorVar(p.color ?? "lake")})`;
   const low = p.lowColor ? `var(${chartColorVar(p.lowColor)})` : `color-mix(in oklab, ${color} 10%, var(--surface-card))`;
   // Tick texts thin out in a fixed order where the strip is too narrow for all
@@ -749,8 +800,14 @@ export function heatmap(p: HeatmapProps) {
     const step = n & -n; // 1 for every second tick, 2 for every fourth, …; 0 for the first, which outlasts all
     return [i, { from: n ? texted[n - step] : i, to: (n && texted[n + step]) || p.columns.length }];
   }));
-  return html`<figure class="ds-heatmap" style=${`--heat: ${color}; --heat-low: ${low}; --cols: ${p.columns.length}`}>
-    <div class="ds-heatmap__grid" role=${linked ? "group" : "img"} aria-label=${`${p.label}. ${p.summary}${linked ? " Arrow keys move between cells." : ""}`} @keydown=${linked ? moveInHeatmap : nothing}>
+  const reading = (row: HeatmapProps["rows"][number], i: number) => {
+    const v = row.values[i];
+    return `${row.label} · ${row.times?.[i] ?? p.columns[i]?.label ?? ""}: ${v === null || v === undefined || !Number.isFinite(v) ? (row.off?.[i] ? offLabel : emptyLabel) : `${v.toFixed(digits)}${unit}`}`;
+  };
+  const chosen = p.readout && p.selected && p.rows[p.selected.row]?.values[p.selected.column] !== undefined ? p.selected : undefined;
+  return html`<figure class=${classMap({ "ds-heatmap": true, "ds-heatmap--readout": !!p.readout })} style=${`--heat: ${color}; --heat-low: ${low}; --cols: ${p.columns.length}`}>
+    <div class="ds-heatmap__grid" role=${linked ? "group" : "img"} aria-label=${`${p.label}. ${p.summary}${linked ? " Arrow keys move between cells." : ""}`} @keydown=${linked ? moveInHeatmap : nothing}
+      @pointerover=${p.readout ? pointInHeatmap : nothing} @pointerleave=${p.readout ? pointInHeatmap : nothing} @focusin=${p.readout ? pointInHeatmap : nothing} @focusout=${p.readout ? pointInHeatmap : nothing}>
       ${p.rows.map((row, r) => {
         const head = row.group && row.group !== p.rows[r - 1]?.group ? html`<div class="ds-heatmap__group">${row.group}</div>` : nothing;
         return html`${head}<div class="ds-heatmap__row">
@@ -758,10 +815,12 @@ export function heatmap(p: HeatmapProps) {
           ${row.values.map((v, i) => {
             if (v === undefined) return html`<span class="ds-heatmap__cell is-outside"></span>`;
             const empty = v === null || !Number.isFinite(v), off = empty && !!row.off?.[i];
-            const title = `${row.label} · ${p.columns[i]?.label ?? ""}: ${empty ? (off ? offLabel : emptyLabel) : `${v.toFixed(digits)}${unit}`}`;
+            const title = reading(row, i);
             const cls = classMap({ "ds-heatmap__cell": true, "is-empty": empty && !off, "is-off": off, "is-selected": p.selected?.row === r && p.selected.column === i });
             const style = empty ? nothing : `--v: ${Math.max(0, Math.min(1, (v - min) / span)).toFixed(3)}`;
-            const href = linkOf(row, i);
+            const href = linkOf(row, i), on = p.selected?.row === r && p.selected.column === i;
+            if (p.readout)
+              return html`<button type="button" class=${cls} style=${style} aria-label=${title} aria-pressed=${on ? "true" : "false"} data-row=${r} data-column=${i} tabindex=${stop === `${r}:${i}` ? "0" : "-1"} @click=${() => p.readout!.onSelect(on ? undefined : { row: r, column: i })}></button>`;
             return href
               ? html`<a class=${cls} style=${style} href=${href} title=${title} aria-label=${title} data-row=${r} data-column=${i} tabindex=${stop === `${r}:${i}` ? "0" : "-1"} aria-current=${ifDefined(p.selected?.row === r && p.selected.column === i ? "true" : undefined)}></a>`
               : html`<span class=${cls} style=${style} title=${title}></span>`;
@@ -775,7 +834,8 @@ export function heatmap(p: HeatmapProps) {
           : html`<span class="ds-heatmap__tick"></span>`;
       })}</div>
     </div>
-    <figcaption class="ds-heatmap__legend">${hasOff ? html`<span class="ds-heatmap__keys"><span class="ds-heatmap__key"><span class="ds-heatmap__cell is-off" aria-hidden="true"></span>${offLabel}</span>${hasGap ? html`<span class="ds-heatmap__key"><span class="ds-heatmap__cell is-empty" aria-hidden="true"></span>${emptyLabel}</span>` : nothing}</span>` : nothing}<span>${p.legend?.[0] ?? "low"} ${min.toFixed(digits)}${unit}</span><span class="ds-heatmap__ramp" aria-hidden="true"></span><span>${max.toFixed(digits)}${unit} ${p.legend?.[1] ?? "high"}</span></figcaption>
+    ${p.readout ? html`<div class="ds-heatmap__readout"><div class="ds-heatmap__chosen"><span role="status">${chosen ? reading(p.rows[chosen.row], chosen.column) : nothing}</span>${chosen ? p.readout.actions ?? nothing : nothing}</div><div class="ds-heatmap__point" aria-hidden="true"></div></div>` : nothing}
+    <figcaption class="ds-heatmap__legend" ${ref((el) => settleHeatmap(el?.parentElement, stop))}>${hasOff ? html`<span class="ds-heatmap__keys"><span class="ds-heatmap__key"><span class="ds-heatmap__cell is-off" aria-hidden="true"></span>${offLabel}</span>${hasGap ? html`<span class="ds-heatmap__key"><span class="ds-heatmap__cell is-empty" aria-hidden="true"></span>${emptyLabel}</span>` : nothing}</span>` : nothing}<span>${p.legend?.[0] ?? "low"} ${min.toFixed(digits)}${unit}</span><span class="ds-heatmap__ramp" aria-hidden="true"></span><span>${max.toFixed(digits)}${unit} ${p.legend?.[1] ?? "high"}</span></figcaption>
   </figure>`;
 }
 
